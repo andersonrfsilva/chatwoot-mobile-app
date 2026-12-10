@@ -1,4 +1,5 @@
 import { createAsyncThunk } from '@reduxjs/toolkit';
+import type { RootState } from '@/store';
 import { ConversationParticipantService } from './conversationParticipantService';
 import type {
   ConversationParticipantPayload,
@@ -34,6 +35,10 @@ export const conversationParticipantActions = {
         }
         return rejectWithValue({ message: 'An unknown error occurred' });
       }
+    },
+    {
+      condition: ({ conversationId }, { getState }) =>
+        !(getState() as RootState).conversationParticipants.pendingWrites[conversationId],
     },
   ),
 };
