@@ -43,7 +43,12 @@ export function useScrollToMessage({
   isLoadingMessages,
 }: UseScrollToMessageParams) {
   const [highlightedMessageId, setHighlightedMessageId] = useState<number | undefined>(undefined);
-  const [isListVisible, setIsListVisible] = useState(!messageId);
+  // The search target whose list has been revealed. Visibility is derived from the current
+  // target, so a target change hides the list in the same render instead of after an effect.
+  const [revealedMessageId, setRevealedMessageId] = useState<number | undefined>(undefined);
+  const isListVisible = !messageId || revealedMessageId === messageId;
+  // Bumped to retry positioning when the list ref or the item was not usable yet.
+  const [positionAttempt, setPositionAttempt] = useState(0);
 
   // Read messages from a ref so scrollThenHighlight keeps a stable identity and
   // the effects below don't re-run on every data change.
@@ -51,13 +56,6 @@ export function useScrollToMessage({
   messagesRef.current = messages;
 
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const isMountedRef = useRef(true);
-  useEffect(
-    () => () => {
-      isMountedRef.current = false;
-    },
-    [],
-  );
 
   // Scroll the target to center, then highlight it. scrollToIndex is
   // fire-and-forget; the highlight is deferred so it resets for repeat taps and
@@ -93,58 +91,88 @@ export function useScrollToMessage({
     return () => clearTimeout(timer);
   }, [highlightedMessageId]);
 
-  // Reset visibility when the search target changes.
-  useEffect(() => {
-    setIsListVisible(!messageId);
-  }, [messageId]);
-
   // Search navigation: position the target once it has loaded and the list is
-  // laid out, then reveal the list.
-  const positionedRef = useRef(false);
-  useEffect(() => {
-    positionedRef.current = false;
-  }, [messageId]);
+  // laid out, then reveal the list. `positionedMessageId` is the target that was actually
+  // scrolled to; it is only set after scrollToItem ran, so a missing list ref retries.
+  const positionedMessageIdRef = useRef<number | undefined>(undefined);
+  const frameRef = useRef<{ outer?: number; inner?: number }>({});
+
+  // Work queued for a target is dropped when the target changes or the list goes away.
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(frameRef.current.outer ?? 0);
+      cancelAnimationFrame(frameRef.current.inner ?? 0);
+      frameRef.current = {};
+      positionedMessageIdRef.current = undefined;
+      clearTimeout(highlightTimerRef.current);
+      setRevealedMessageId(undefined);
+      setHighlightedMessageId(undefined);
+    },
+    [messageId],
+  );
 
   useEffect(() => {
-    if (!messageId || !isFlashListReady || positionedRef.current || messages.length === 0) return;
+    if (
+      !messageId ||
+      !isFlashListReady ||
+      positionedMessageIdRef.current === messageId ||
+      revealedMessageId === messageId ||
+      messages.length === 0
+    ) {
+      return;
+    }
 
     const targetItem = findMessage(messages, messageId);
     if (!targetItem) {
       // Target not in the data; reveal once loading settles so the list isn't stuck.
       if (!isLoadingMessages) {
-        positionedRef.current = true;
-        setIsListVisible(true);
+        positionedMessageIdRef.current = messageId;
+        setRevealedMessageId(messageId);
       }
       return;
     }
 
-    positionedRef.current = true;
+    const list = messageListRef.current;
+    let scrolled = false;
     try {
-      messageListRef.current?.scrollToItem({
-        item: targetItem,
-        viewPosition: 0.5,
-        animated: false,
-      });
+      // scrollToItem resolves the index at call time, so it tolerates the list shifting.
+      list?.scrollToItem({ item: targetItem, viewPosition: 0.5, animated: false });
+      scrolled = !!list;
     } catch {
       // Item can be transiently unresolvable during a layout change.
     }
+    if (!scrolled) {
+      // Not positioned: try again on the next frame instead of spending the only attempt.
+      const frame = requestAnimationFrame(() => setPositionAttempt(attempt => attempt + 1));
+      return () => cancelAnimationFrame(frame);
+    }
+
+    positionedMessageIdRef.current = messageId;
     // Reveal after the centering scroll has committed (so it isn't seen as a
-    // jump), then play the highlight in place. positionedRef guarantees this
-    // runs once, so it must not be cancelled by dependency-change re-renders
-    // (e.g. the follow-up newer-messages fetch) — only guarded against unmount.
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        if (!isMountedRef.current) return;
-        setIsListVisible(true);
+    // jump), then play the highlight in place. This must survive dependency-change
+    // re-renders (e.g. the follow-up newer-messages fetch); it is cancelled only when
+    // the target changes or the component unmounts, and checks the target again when it runs.
+    frameRef.current.outer = requestAnimationFrame(() => {
+      frameRef.current.inner = requestAnimationFrame(() => {
+        if (positionedMessageIdRef.current !== messageId) return;
+        setRevealedMessageId(messageId);
         setHighlightedMessageId(messageId);
-      }),
-    );
-  }, [messageId, isFlashListReady, isLoadingMessages, messages, messageListRef]);
+      });
+    });
+  }, [
+    messageId,
+    isFlashListReady,
+    isLoadingMessages,
+    messages,
+    messageListRef,
+    revealedMessageId,
+    positionAttempt,
+  ]);
 
   useEffect(() => {
     if (!messageId) return;
     const timer = setTimeout(() => {
-      if (!positionedRef.current) setIsListVisible(true);
+      if (positionedMessageIdRef.current !== messageId) setRevealedMessageId(messageId);
     }, TARGET_NOT_FOUND_TIMEOUT_MS);
     return () => clearTimeout(timer);
   }, [messageId]);
