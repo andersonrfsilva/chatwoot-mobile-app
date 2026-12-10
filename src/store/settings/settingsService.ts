@@ -40,9 +40,9 @@ export class SettingsService {
     android = false,
     sessionCurrent?: () => boolean,
   ): Promise<{ fcmToken: string }> {
-    const config: AccountScopedRequestConfig | undefined = android
+    const config: AccountScopedRequestConfig = android
       ? { timeout: 10000, sessionCurrent }
-      : undefined;
+      : { sessionCurrent };
     const response = await apiService.post<{ fcmToken: string }>(
       'notification_subscriptions',
       payload,
@@ -51,11 +51,25 @@ export class SettingsService {
     return response.data;
   }
 
-  static async saveVoipToken(payload: VoipPushPayload): Promise<void> {
-    await apiService.post('notification_subscriptions', payload);
+  static async saveVoipToken(
+    payload: VoipPushPayload,
+    sessionCurrent?: () => boolean,
+  ): Promise<void> {
+    const config: AccountScopedRequestConfig = { sessionCurrent };
+    await apiService.post('notification_subscriptions', payload, config);
   }
 
-  static async removeDevice(payload: RemoveDevicePayload): Promise<void> {
-    await apiService.delete('notification_subscriptions', { data: payload });
+  // Bounded so a stalled DELETE cannot hold up sign-out; `sessionCurrent` keeps it from being
+  // sent with another session's credentials.
+  static async removeDevice(
+    payload: RemoveDevicePayload,
+    sessionCurrent?: () => boolean,
+  ): Promise<void> {
+    const config: AccountScopedRequestConfig = {
+      data: payload,
+      timeout: 10000,
+      sessionCurrent,
+    };
+    await apiService.delete('notification_subscriptions', config);
   }
 }

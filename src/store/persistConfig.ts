@@ -32,12 +32,55 @@ const parseRoot = (raw: string): Record<string, unknown> =>
     ]),
   );
 
+const serializeEntry = (state: unknown) =>
+  JSON.stringify(
+    Object.fromEntries(
+      Object.entries({ ...(state as object), _persist: { version: -1, rehydrated: true } }).map(
+        ([key, value]) => [key, JSON.stringify(value)],
+      ),
+    ),
+  );
+
+let legacyMigration: Promise<void> | undefined;
+let legacyIncomplete = false;
+
+/**
+ * Installs that predate the split keep their session inside the root entry, which the first root
+ * write after launch rewrites without it. The session entries are therefore written, before
+ * anything else can be persisted, so an interrupted or failed write leaves the root entry intact
+ * and the next launch repeats the move. A slice that already has its own entry is never
+ * overwritten, so a session cleared on logout is not revived. If a move fails, root writes are
+ * skipped for the rest of the launch (see `rootStorage`).
+ */
+const migrateLegacySession = () =>
+  (legacyMigration ??= (async () => {
+    for (const key of SESSION_SLICES) {
+      try {
+        const legacy = await readSliceFromRoot(key);
+        if (legacy === undefined || (await AsyncStorage.getItem(`persist:${key}`))) continue;
+        await AsyncStorage.setItem(`persist:${key}`, serializeEntry(legacy));
+      } catch {
+        // The in-memory fallback in the session configs still restores the session this launch;
+        // the root entry must keep holding it until a later launch completes the move.
+        legacyIncomplete = true;
+      }
+    }
+  })());
+
+/** Root storage that leaves the root entry untouched while a legacy session move is unfinished. */
+export const rootStorage = {
+  ...AsyncStorage,
+  setItem: (key: string, value: string) =>
+    legacyIncomplete ? Promise.resolve() : AsyncStorage.setItem(key, value),
+};
+
 /**
  * Android cannot read a value larger than its ~2 MB cursor window, so a large
  * cache fails to load here. redux-persist then starts the root slices empty.
  */
 export const getRootStoredState = async () => {
   try {
+    await migrateLegacySession();
     const raw = await readRoot();
     return raw ? parseRoot(raw) : undefined;
   } catch (error) {
@@ -77,8 +120,10 @@ const persistSessionReducer = <S>(
     {
       key,
       storage: AsyncStorage,
-      getStoredState: async config =>
-        ((await getStoredState(config)) ?? (await readSliceFromRoot(key))) as PersistedState,
+      getStoredState: async config => {
+        await migrateLegacySession();
+        return ((await getStoredState(config)) ?? (await readSliceFromRoot(key))) as PersistedState;
+      },
       migrate: async state => (state ? (repair(state as S) as S & PersistedState) : state),
     },
     reducer,

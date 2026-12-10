@@ -20,16 +20,6 @@ const nonAccountRoutes = [
   'profile/work_preferences',
 ];
 
-// True when a request was made for an account other than the one now active (e.g. it was
-// in flight when the user switched accounts), so its response/error should be ignored.
-const isForPreviousAccount = (url?: string): boolean => {
-  const requestedAccountId = url?.match(/accounts\/(\d+)\//)?.[1];
-  const activeAccountId = getStore().getState().auth.user?.account_id;
-  return Boolean(
-    requestedAccountId && activeAccountId && Number(requestedAccountId) !== Number(activeAccountId),
-  );
-};
-
 const CLIENT_NAME = 'Chatwoot Mobile';
 const CLIENT_VERSION = Constants.expoConfig?.version ?? 'unknown';
 
@@ -53,12 +43,49 @@ export type AccountScopedRequestConfig = AxiosRequestConfig & {
   sessionCurrent?: () => boolean;
 };
 
-const namesItsAccount = (config?: AxiosRequestConfig) =>
-  !!(config as AccountScopedRequestConfig | undefined)?.accountId;
+type RequestSession = {
+  credentials: string;
+  userId?: number;
+  installationUrl?: string;
+  // Set for requests sent to the account that was active at the time.
+  account?: { id: number; epoch: number };
+};
+
+type BoundRequestConfig = AccountScopedRequestConfig & { requestSession?: RequestSession };
+
+const credentialsOf = (
+  headers?: { 'access-token'?: string; uid?: string; client?: string } | null,
+) => (headers ? `${headers['access-token']}|${headers.uid}|${headers.client}` : '');
 
 const isPreviousSession = (config?: AxiosRequestConfig) => {
   const guard = (config as AccountScopedRequestConfig | undefined)?.sessionCurrent;
   return guard !== undefined && !guard();
+};
+
+// True when the session (or, for current-account requests, the account visit) that sent the
+// request is no longer the current one, so its outcome must not touch the store.
+const isStaleRequest = (config?: AxiosRequestConfig) => {
+  if (isPreviousSession(config)) return true;
+  const bound = (config as BoundRequestConfig | undefined)?.requestSession;
+  if (!bound) return false;
+  const { auth, settings } = getStore().getState();
+  if (
+    bound.credentials !== credentialsOf(auth.headers) ||
+    bound.userId !== auth.user?.id ||
+    bound.installationUrl !== settings?.installationUrl
+  )
+    return true;
+  return (
+    !!bound.account &&
+    (bound.account.id !== auth.user?.account_id || bound.account.epoch !== (auth.accountEpoch ?? 0))
+  );
+};
+
+let onUnauthorized: (() => void) | undefined;
+
+/** Routes an expired session through the app's sign-out sequence instead of a bare logout. */
+export const setUnauthorizedHandler = (handler?: () => void) => {
+  onUnauthorized = handler;
 };
 
 class APIService {
@@ -98,9 +125,18 @@ class APIService {
         const store = getStore();
         const state = store.getState();
         config.baseURL = state.settings?.installationUrl;
-        const accountId =
-          (config as AccountScopedRequestConfig).accountId ?? state.auth.user?.account_id;
+        const explicitAccountId = (config as AccountScopedRequestConfig).accountId;
+        const accountId = explicitAccountId ?? state.auth.user?.account_id;
+        const session: RequestSession = {
+          credentials: credentialsOf(state.auth.headers),
+          userId: state.auth.user?.id,
+          installationUrl: state.settings?.installationUrl,
+        };
+        (config as BoundRequestConfig).requestSession = session;
         if (accountId && config.url !== undefined && !nonAccountRoutes.includes(config.url)) {
+          if (!explicitAccountId) {
+            session.account = { id: accountId, epoch: state.auth.accountEpoch ?? 0 };
+          }
           config.url = `api/v1/accounts/${accountId}/${config.url}`;
         } else if (nonAccountRoutes.includes(config.url || '')) {
           config.url = `api/v1/${config.url}`;
@@ -118,14 +154,9 @@ class APIService {
 
     this.api.interceptors.response.use(
       (response: AxiosResponse) => {
-        if (isPreviousSession(response.config)) {
+        // Drop responses for a previous session or account so stale data can't repopulate the UI.
+        if (isStaleRequest(response.config)) {
           return Promise.reject(new axios.CanceledError('Ignoring previous session'));
-        }
-        // Drop responses for a previous account so stale data can't repopulate the UI.
-        if (!namesItsAccount(response.config) && isForPreviousAccount(response.config.url)) {
-          return Promise.reject(
-            new axios.CanceledError('Ignoring response for a previous account'),
-          );
         }
         return response;
       },
@@ -133,17 +164,14 @@ class APIService {
         if (axios.isCancel(error)) {
           return Promise.reject(error);
         }
-        if (isPreviousSession(error.config)) {
+        // Ignore errors for a previous session or account before global handling (avoids a stale
+        // 401 logging out the new session or a stale error toast).
+        if (isStaleRequest(error.config)) {
           return Promise.reject(new axios.CanceledError('Ignoring previous session'));
         }
-        // Ignore errors for a previous account before global handling (avoids a stale 401
-        // logging out or a stale error toast for the account just switched away from).
-        if (!namesItsAccount(error.config) && isForPreviousAccount(error.config?.url)) {
-          return Promise.reject(new axios.CanceledError('Ignoring error for a previous account'));
-        }
         if (error.response?.status === 401) {
-          const store = getStore();
-          store.dispatch({ type: 'auth/logout' });
+          if (onUnauthorized) onUnauthorized();
+          else getStore().dispatch({ type: 'auth/logout' });
         } else {
           const quiet = (error.config as AccountScopedRequestConfig | undefined)?.quietStatuses;
           if (!quiet?.includes(error.response?.status ?? -1)) {

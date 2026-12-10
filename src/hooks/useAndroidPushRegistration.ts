@@ -5,7 +5,7 @@ import * as Sentry from '@sentry/react-native';
 import { useAppDispatch, useAppSelector } from '@/hooks';
 import { getStore } from '@/store/storeAccessor';
 import { registerAndroidToken } from '@/store/settings/settingsActions';
-import { setPushToken } from '@/store/settings/settingsSlice';
+import { setPushRegistration, setPushToken } from '@/store/settings/settingsSlice';
 import { clearConversationCardSession } from '@/services/voice/chatwootCalls';
 
 let inFlight: Promise<void> = Promise.resolve();
@@ -33,6 +33,8 @@ export const useAndroidPushRegistration = () => {
     let retry = false;
     let processing = false;
     let reading = false;
+    // A foreground transition that arrived while an attempt was still running; used once.
+    let foregroundPending = false;
     let generation = 0;
     let appState = AppState.currentState;
     const current = () => {
@@ -58,6 +60,7 @@ export const useAndroidPushRegistration = () => {
           if (sent && current()) {
             confirmed = token;
             dispatch(setPushToken(token));
+            dispatch(setPushRegistration({ token, userId, installationUrl }));
           }
           retry = false;
         } catch (error) {
@@ -88,14 +91,25 @@ export const useAndroidPushRegistration = () => {
           (pending !== token || generation !== tokenGeneration) &&
           current() &&
           !stopping
-        )
+        ) {
+          foregroundPending = false;
           schedule();
+        } else settleForeground();
       });
+    };
+    // Honors a foreground transition that raced the attempt that has just failed.
+    const settleForeground = () => {
+      const wanted = foregroundPending;
+      foregroundPending = false;
+      if (!wanted || !retry || !current() || stopping) return;
+      if (pending) schedule();
+      else void readToken();
     };
     const readToken = async () => {
       if (reading || !current() || stopping) return;
       reading = true;
       const started = generation;
+      let failed = false;
       try {
         const token = await getToken(getMessaging());
         if (current() && !stopping && generation === started) {
@@ -104,9 +118,11 @@ export const useAndroidPushRegistration = () => {
           schedule();
         }
       } catch {
+        failed = true;
         if (current() && generation === started) retry = true;
       } finally {
         reading = false;
+        if (failed) settleForeground();
       }
     };
     const unsubscribeToken = onTokenRefresh(getMessaging(), token => {
@@ -119,7 +135,9 @@ export const useAndroidPushRegistration = () => {
     const subscription = AppState.addEventListener('change', next => {
       const wasBackground = appState !== 'active';
       appState = next;
-      if (next === 'active' && wasBackground && retry && current() && !stopping) {
+      if (next !== 'active' || !wasBackground || !current() || stopping) return;
+      if (processing || reading) foregroundPending = true;
+      else if (retry) {
         if (pending) schedule();
         else void readToken();
       }

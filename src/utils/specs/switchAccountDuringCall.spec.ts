@@ -8,7 +8,12 @@ import { showToast } from '../toastUtils';
 
 jest.mock('../toastUtils', () => ({ showToast: jest.fn() }));
 jest.mock('@/store/auth/authActions', () => ({
-  authActions: { setActiveAccount: jest.fn(() => ({ type: 'auth/setActiveAccount' })) },
+  authActions: {
+    setActiveAccount: Object.assign(
+      jest.fn(() => ({ type: 'auth/setActiveAccount' })),
+      { rejected: { match: () => false } },
+    ),
+  },
 }));
 
 const build = () => {

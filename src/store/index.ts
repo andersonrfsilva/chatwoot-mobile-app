@@ -1,4 +1,3 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { configureStore, ThunkAction, Action, Middleware, AnyAction } from '@reduxjs/toolkit';
 import {
   persistStore,
@@ -19,6 +18,7 @@ import { repairPersistedNotifications } from './notification/notificationPersist
 import { setSentryUser } from '@/utils/sentryUtils';
 import {
   getRootStoredState,
+  rootStorage,
   ROOT_PERSIST_KEY,
   ROOT_PERSIST_VERSION,
   SESSION_SLICES,
@@ -33,7 +33,7 @@ const reactotronInstance = shouldLoadDebugger ? require('../../ReactotronConfig'
 const persistConfig = {
   key: ROOT_PERSIST_KEY,
   version: ROOT_PERSIST_VERSION,
-  storage: AsyncStorage,
+  storage: rootStorage,
   blacklist: ['calls', ...SESSION_SLICES],
   getStoredState: getRootStoredState,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

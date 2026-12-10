@@ -86,7 +86,12 @@ export class AuthService {
   }
 
   static async setActiveAccount(payload: SetActiveAccountPayload): Promise<ProfileResponse> {
-    const response = await apiService.put<ProfileResponse>('profile/set_active_account', payload);
+    const response = await apiService.put<ProfileResponse>(
+      'profile/set_active_account',
+      payload,
+      // Selections are sent one at a time, so a stalled one must not hold back the rest.
+      { timeout: 15000 },
+    );
     return response.data;
   }
 

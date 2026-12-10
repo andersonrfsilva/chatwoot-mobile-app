@@ -23,7 +23,7 @@ import { extractConversationIdFromUrl } from '@/utils/conversationUtils';
 import { useAppSelector } from '@/hooks';
 import { selectInstallationUrl, selectLocale } from '@/store/settings/settingsSelectors';
 import { getStore } from '@/store/storeAccessor';
-import { resolveAccountSwitch, switchAccount } from '@/utils/accountUtils';
+import { getAccountSwitchTarget, switchAccount } from '@/utils/accountUtils';
 import { SSO_CALLBACK_URL } from '@/constants';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { RefsProvider } from '@/context';
@@ -32,11 +32,16 @@ import { SsoUtils } from '@/utils/ssoUtils';
 import { useAppDispatch } from '@/hooks';
 import { APP_FONTS } from '@/theme/fonts';
 import { useAndroidPushRegistration } from '@/hooks/useAndroidPushRegistration';
+import { setUnauthorizedHandler } from '@/services/APIService';
+import { signOut } from '@/store/settings/sessionTeardown';
 
 setBackgroundMessageHandler(getMessaging(), async remoteMessage => {
   // Native code already handles call pushes.
   if (isCallPush(remoteMessage.data)) return;
 });
+
+// An expired session goes through the same cleanup as the sign-out button.
+setUnauthorizedHandler(() => void signOut(getStore().dispatch));
 
 export const AppNavigationContainer = () => {
   useAndroidPushRegistration();
@@ -116,8 +121,12 @@ export const AppNavigationContainer = () => {
         accountId = (params as { accountId?: number })?.accountId;
       }
 
-      const targetAccountId = resolveAccountSwitch(accountId);
-      if (targetAccountId && !switchAccount(dispatch, targetAccountId)) return undefined;
+      // A link naming an account the agent cannot access must not open that display ID in
+      // whichever account happens to be active.
+      const target = getAccountSwitchTarget(accountId);
+      if (target.status === 'inaccessible') return undefined;
+      if (target.status === 'switch' && !switchAccount(dispatch, target.accountId))
+        return undefined;
 
       return {
         routes: [

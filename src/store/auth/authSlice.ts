@@ -15,6 +15,9 @@ export interface AuthState {
   error: string | null;
   mfaToken: string | null;
   verificationChannel: VerificationChannel | null;
+  // Bumped whenever the selected account changes, so a response can tell a later visit to the
+  // same account (A→B→A) from the one that sent the request.
+  accountEpoch?: number;
 }
 const initialState: AuthState = {
   user: null,
@@ -29,6 +32,21 @@ const initialState: AuthState = {
   mfaToken: null,
   verificationChannel: null,
 };
+// Merges a profile payload without letting it change the selected account, unless the selected
+// account is no longer a member account (e.g. access was removed).
+const mergeProfile = (current: User, incoming: Partial<User>): User => {
+  const activeAccountId = current.account_id;
+  const mergedUser = { ...current, ...incoming } as User;
+  const keepLocalAccount =
+    activeAccountId != null &&
+    (mergedUser.accounts ?? []).some(account => Number(account.id) === Number(activeAccountId));
+  return { ...mergedUser, ...(keepLocalAccount ? { account_id: activeAccountId } : {}) };
+};
+
+// A profile response belongs to the signed-in user it was requested for.
+const isCurrentProfile = (state: AuthState, incoming?: { id?: number }) =>
+  !!state.user && !!state.headers && (incoming?.id == null || incoming.id === state.user.id);
+
 export const authSlice = createSlice({
   name: 'auth',
   initialState,
@@ -92,10 +110,17 @@ export const authSlice = createSlice({
         };
       }
     },
-    setCurrentUserWorkPreferences(state, action: PayloadAction<WorkPreferences>) {
-      const { accepts_conversations: acceptsConversations, accepts_calls: acceptsCalls } =
-        action.payload;
-      const account = state.user?.accounts?.find(({ id }) => id === state.user?.account_id);
+    // `accountId` targets the account the write was made for; it defaults to the active one.
+    setCurrentUserWorkPreferences(
+      state,
+      action: PayloadAction<WorkPreferences & { accountId?: number }>,
+    ) {
+      const {
+        accepts_conversations: acceptsConversations,
+        accepts_calls: acceptsCalls,
+        accountId = state.user?.account_id,
+      } = action.payload;
+      const account = state.user?.accounts?.find(({ id }) => Number(id) === Number(accountId));
       if (!account) return;
       if (account.accepts_conversations !== acceptsConversations) {
         account.accepts_conversations = acceptsConversations;
@@ -105,8 +130,9 @@ export const authSlice = createSlice({
       }
     },
     setAccount: (state, action) => {
-      if (state.user) {
+      if (state.user && state.user.account_id !== action.payload) {
         state.user.account_id = action.payload;
+        state.accountEpoch = (state.accountEpoch ?? 0) + 1;
       }
     },
   },
@@ -141,20 +167,10 @@ export const authSlice = createSlice({
         }
       })
       .addCase(authActions.getProfile.fulfilled, (state, action) => {
-        // Keep the locally selected account if a switch's profile refresh resolves with a
-        // stale account_id, but only while it's still a member account; otherwise adopt the
-        // refreshed active account (e.g. access to the previous account was removed).
-        const activeAccountId = state.user?.account_id;
-        const mergedUser = { ...state.user, ...action.payload } as User;
-        const keepLocalAccount =
-          activeAccountId != null &&
-          (mergedUser.accounts ?? []).some(
-            account => Number(account.id) === Number(activeAccountId),
-          );
-        state.user = {
-          ...mergedUser,
-          ...(keepLocalAccount ? { account_id: activeAccountId } : {}),
-        };
+        // The profile route returns the user itself, whatever ProfileResponse claims.
+        const profile = action.payload as unknown as User;
+        if (!isCurrentProfile(state, profile)) return;
+        state.user = mergeProfile(state.user!, profile);
       })
       .addCase(authActions.login.rejected, (state, action) => {
         state.uiFlags.isLoggingIn = false;
@@ -172,26 +188,22 @@ export const authSlice = createSlice({
         state.uiFlags.isResettingPassword = false;
       })
       .addCase(authActions.updateAvailability.fulfilled, (state, action) => {
-        state.user = {
-          ...state.user,
-          ...action.payload.user,
-        };
-        // Server applies status asynchronously.
+        if (!isCurrentProfile(state, action.payload.user)) return;
+        state.user = mergeProfile(state.user!, action.payload.user);
+        // Server applies status asynchronously; apply it to the account that was modified.
         const availability = action.meta.arg?.profile?.availability;
-        const accountId = state.user?.account_id;
-        if (availability && state.user?.accounts) {
+        const accountId = action.meta.arg?.profile?.account_id ?? state.user.account_id;
+        if (availability && state.user.accounts) {
           state.user.accounts = state.user.accounts.map(account =>
-            account.id === accountId
+            Number(account.id) === Number(accountId)
               ? { ...account, availability, availability_status: availability }
               : account,
           );
         }
       })
       .addCase(authActions.updateWorkPreferences.fulfilled, (state, action) => {
-        state.user = {
-          ...state.user,
-          ...action.payload.user,
-        };
+        if (!isCurrentProfile(state, action.payload.user)) return;
+        state.user = mergeProfile(state.user!, action.payload.user);
       })
       .addCase(authActions.verifyMfa.pending, state => {
         state.uiFlags.isVerifyingMfa = true;

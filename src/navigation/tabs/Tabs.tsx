@@ -24,6 +24,7 @@ import { CONVERSATION_PERMISSIONS } from 'constants/permissions';
 import { ConversationStack, SettingsStack, InboxStack } from '../stack';
 
 import { selectInstallationUrl } from '@/store/settings/settingsSelectors';
+import { getStore } from '@/store/storeAccessor';
 import { settingsActions } from '@/store/settings/settingsActions';
 import { selectChatwootVersion } from '@/store/settings/settingsSelectors';
 import { checkServerSupport } from '@/utils/serverUtils';
@@ -75,6 +76,7 @@ export const Tabs = () => {
   }, []);
 
   const askForPermissions = useCallback(async (inboxesLoaded: Promise<unknown>) => {
+    const startedWith = getStore().getState().auth.headers;
     try {
       const { status } = await checkNotifications();
       if (status !== RESULTS.GRANTED) await requestNotifications(['alert', 'sound', 'badge']);
@@ -83,6 +85,8 @@ export const Tabs = () => {
     } catch {
       // Prompt failures must not prevent registration.
     }
+    // The prompts above can outlive this session; register only for the one that started them.
+    if (getStore().getState().auth.headers !== startedWith) return;
     if (Platform.OS === 'ios') dispatch(settingsActions.saveDeviceDetails());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

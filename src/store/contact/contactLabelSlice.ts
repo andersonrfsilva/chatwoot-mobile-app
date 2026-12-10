@@ -13,7 +13,11 @@ const initialState: ContactLabelsState = {
 const contactLabelsSlice = createSlice({
   name: 'contactLabels',
   initialState,
-  reducers: {},
+  reducers: {
+    clearContactLabels: state => {
+      state.records = {};
+    },
+  },
   extraReducers: builder => {
     builder.addCase(contactLabelActions.getContactLabels.fulfilled, (state, action) => {
       const { contactId, labels } = action.payload;
@@ -25,6 +29,8 @@ const contactLabelsSlice = createSlice({
     });
   },
 });
+
+export const { clearContactLabels } = contactLabelsSlice.actions;
 
 export const selectContactLabels = (state: RootState) => state.contactLabels.records;
 
