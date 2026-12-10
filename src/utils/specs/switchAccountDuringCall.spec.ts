@@ -11,7 +11,7 @@ jest.mock('@/store/auth/authActions', () => ({
   authActions: {
     setActiveAccount: Object.assign(
       jest.fn(() => ({ type: 'auth/setActiveAccount' })),
-      { rejected: { match: () => false } },
+      { fulfilled: { match: () => true } },
     ),
   },
 }));

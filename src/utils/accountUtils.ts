@@ -42,12 +42,8 @@ const accountWithCall = (): number | null => {
   return call?.accountId ?? placing?.accountId ?? selectCurrentUserAccountId(state) ?? null;
 };
 
-export const switchAccount = (dispatch: AppDispatch, accountId: number) => {
-  const callAccountId = accountWithCall();
-  if (callAccountId != null && Number(callAccountId) !== Number(accountId)) {
-    showToast({ message: i18n.t('CONVERSATION.VOICE_WIDGET.END_CALL_TO_SWITCH_ACCOUNT') });
-    return false;
-  }
+// Drops everything scoped to the account being left and points the app at `entering`.
+const moveToAccount = (dispatch: AppDispatch, entering: number) => {
   dispatch(clearInboxes());
   dispatch(clearTeams());
   dispatch(clearLabels());
@@ -66,11 +62,20 @@ export const switchAccount = (dispatch: AppDispatch, accountId: number) => {
   dispatch(resetCopilot());
   dispatch(resetSendMessageState());
   dispatch((keep, getState) =>
-    keep(
-      keepOnlyLocalCall({ leaving: selectCurrentUserAccountId(getState()), entering: accountId }),
-    ),
+    keep(keepOnlyLocalCall({ leaving: selectCurrentUserAccountId(getState()), entering })),
   );
-  dispatch(setAccount(accountId));
+  dispatch(setAccount(entering));
+};
+
+export const switchAccount = (dispatch: AppDispatch, accountId: number) => {
+  const callAccountId = accountWithCall();
+  if (callAccountId != null && Number(callAccountId) !== Number(accountId)) {
+    showToast({ message: i18n.t('CONVERSATION.VOICE_WIDGET.END_CALL_TO_SWITCH_ACCOUNT') });
+    return false;
+  }
+  // With no write pending, the current account is the one the server holds.
+  if (pendingWrites === 0) confirmedAccountId = selectCurrentUserAccountId(getStore().getState());
+  moveToAccount(dispatch, accountId);
   void persistActiveAccount(dispatch, accountId);
   return true;
 };
@@ -79,14 +84,35 @@ export const switchAccount = (dispatch: AppDispatch, accountId: number) => {
 // server's final choice matches the last selection even if it handles requests out of order.
 let selectionSeq = 0;
 let selectionChain: Promise<unknown> = Promise.resolve();
+let pendingWrites = 0;
+// Last account the server confirmed; a failed latest selection falls back to it.
+let confirmedAccountId: number | null | undefined;
 
-// A failed write is reported by the thunk itself (error toast); the local selection is kept, as
-// a profile refresh keeps it too, so a newer choice is never rolled back by an older failure.
+// The app switches immediately; if the server rejects the newest selection the switch is undone
+// locally (no new write: the server never left the confirmed account). A rejection that a newer
+// selection superseded, or that the session fence cancelled, changes nothing.
 const persistActiveAccount = (dispatch: AppDispatch, accountId: number) => {
   const seq = ++selectionSeq;
+  const headers = getStore().getState().auth.headers;
+  pendingWrites += 1;
   const send = async () => {
-    if (seq !== selectionSeq) return;
-    await dispatch(authActions.setActiveAccount({ profile: { account_id: accountId } }));
+    try {
+      if (seq !== selectionSeq) return;
+      const result = await dispatch(
+        authActions.setActiveAccount({ profile: { account_id: accountId } }),
+      );
+      if (authActions.setActiveAccount.fulfilled.match(result)) {
+        confirmedAccountId = accountId;
+        return;
+      }
+      if (seq !== selectionSeq || getStore().getState().auth.headers !== headers) return;
+      const errors = (result as { payload?: { errors?: string[] } }).payload?.errors;
+      if (errors?.length === 0) return; // cancelled request, not a server refusal
+      if (confirmedAccountId != null) moveToAccount(dispatch, confirmedAccountId);
+      showToast({ message: i18n.t('SETTINGS.SWITCH_ACCOUNT_FAILED') });
+    } finally {
+      pendingWrites -= 1;
+    }
   };
   selectionChain = selectionChain.then(send, send);
   return selectionChain;

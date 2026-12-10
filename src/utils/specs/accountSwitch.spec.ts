@@ -11,7 +11,9 @@ import settingsReducer from '@/store/settings/settingsSlice';
 import { setStore } from '@/store/storeAccessor';
 import { contactLabelActions } from '@/store/contact/contactLabelActions';
 import { contactConversationActions } from '@/store/contact/contactConversationActions';
+import axios from 'axios';
 import { getAccountSwitchTarget, switchAccount } from '../accountUtils';
+import { showToast } from '../toastUtils';
 
 const mockSetActive = jest.fn();
 
@@ -146,6 +148,68 @@ describe('switching account', () => {
     await flush();
 
     expect(mockSetActive.mock.calls.map(([p]) => p.profile.account_id)).toEqual([2, 1]);
+  });
+
+  const accountOf = (store: ReturnType<typeof build>) =>
+    (store.getState() as never as { auth: AuthState }).auth.user?.account_id;
+  const sent = () => mockSetActive.mock.calls.map(([p]) => p.profile.account_id);
+  const labelsOf = (store: ReturnType<typeof build>) =>
+    (store.getState() as never as { labels: { ids: number[] } }).labels.ids;
+
+  it('rolls back to the confirmed account when the server rejects the switch', async () => {
+    const store = build();
+    mockSetActive.mockRejectedValue({ errors: ['offline'] });
+
+    switchAccount(store.dispatch as never, 2);
+    expect(accountOf(store)).toBe(2);
+    await flush();
+
+    expect(accountOf(store)).toBe(1);
+    expect(labelsOf(store)).toEqual([]);
+    expect(sent()).toEqual([2]);
+    expect(showToast).toHaveBeenCalledWith({ message: 'SETTINGS.SWITCH_ACCOUNT_FAILED' });
+  });
+
+  it('does not roll back a rejected write that a newer selection superseded', async () => {
+    const store = build();
+    let fail!: (error: unknown) => void;
+    mockSetActive
+      .mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)))
+      .mockResolvedValue({});
+
+    switchAccount(store.dispatch as never, 2);
+    await flush();
+    switchAccount(store.dispatch as never, 3);
+    fail({ errors: ['offline'] });
+    await flush();
+
+    expect(accountOf(store)).toBe(3);
+    expect(sent()).toEqual([2, 3]);
+    expect(showToast).not.toHaveBeenCalledWith({ message: 'SETTINGS.SWITCH_ACCOUNT_FAILED' });
+  });
+
+  it('rolls back to the last confirmed account, not the one before it', async () => {
+    const store = build();
+    mockSetActive.mockResolvedValueOnce({}).mockRejectedValueOnce({ errors: ['offline'] });
+
+    switchAccount(store.dispatch as never, 2);
+    await flush();
+    switchAccount(store.dispatch as never, 3);
+    await flush();
+
+    expect(accountOf(store)).toBe(2);
+    expect(sent()).toEqual([2, 3]);
+  });
+
+  it('does not roll back when the session fence cancelled the write', async () => {
+    const store = build();
+    mockSetActive.mockRejectedValue(new axios.CanceledError('Ignoring previous session'));
+
+    switchAccount(store.dispatch as never, 2);
+    await flush();
+
+    expect(accountOf(store)).toBe(2);
+    expect(showToast).not.toHaveBeenCalledWith({ message: 'SETTINGS.SWITCH_ACCOUNT_FAILED' });
   });
 });
 
