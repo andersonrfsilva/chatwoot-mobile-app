@@ -15,7 +15,12 @@ const initialState = inboxAdapter.getInitialState<InboxState>({
 const inboxSlice = createSlice({
   name: 'inbox',
   initialState,
-  reducers: {},
+  reducers: {
+    clearInboxes: state => {
+      inboxAdapter.removeAll(state);
+      state.isLoading = false;
+    },
+  },
   extraReducers: builder => {
     builder
       .addCase(inboxActions.fetchInboxes.pending, state => {
@@ -32,4 +37,5 @@ const inboxSlice = createSlice({
   },
 });
 
+export const { clearInboxes } = inboxSlice.actions;
 export default inboxSlice.reducer;

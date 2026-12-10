@@ -13,7 +13,11 @@ const initialState: ContactConversationState = {
 const contactConversationSlice = createSlice({
   name: 'contactConversation',
   initialState,
-  reducers: {},
+  reducers: {
+    clearContactConversations: state => {
+      state.records = {};
+    },
+  },
   extraReducers: builder => {
     builder
       .addCase(contactConversationActions.getContactConversations.fulfilled, (state, action) => {
@@ -26,6 +30,8 @@ const contactConversationSlice = createSlice({
       });
   },
 });
+
+export const { clearContactConversations } = contactConversationSlice.actions;
 
 export const selectContactConversations = (state: RootState) => state.contactConversations.records;
 

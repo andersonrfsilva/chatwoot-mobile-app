@@ -2,6 +2,12 @@ import type { AppDispatch } from '@/store';
 import type { Account } from '@/types/Account';
 import { getStore } from '@/store/storeAccessor';
 import { setAccount } from '@/store/auth/authSlice';
+import { clearInboxes } from '@/store/inbox/inboxSlice';
+import { clearTeams } from '@/store/team/teamSlice';
+import { clearLabels } from '@/store/label/labelSlice';
+import { clearContactLabels } from '@/store/contact/contactLabelSlice';
+import { clearContactConversations } from '@/store/contact/contactConversationSlice';
+import { resetNotificationSettings } from '@/store/settings/settingsSlice';
 import { authActions } from '@/store/auth/authActions';
 import { clearAllConversations } from '@/store/conversation/conversationSlice';
 import { clearAllContacts } from '@/store/contact/contactSlice';
@@ -42,6 +48,12 @@ export const switchAccount = (dispatch: AppDispatch, accountId: number) => {
     showToast({ message: i18n.t('CONVERSATION.VOICE_WIDGET.END_CALL_TO_SWITCH_ACCOUNT') });
     return false;
   }
+  dispatch(clearInboxes());
+  dispatch(clearTeams());
+  dispatch(clearLabels());
+  dispatch(clearContactLabels());
+  dispatch(clearContactConversations());
+  dispatch(resetNotificationSettings());
   dispatch(clearAllContacts());
   dispatch(clearAllConversations());
   dispatch(resetNotifications());
@@ -59,21 +71,48 @@ export const switchAccount = (dispatch: AppDispatch, accountId: number) => {
     ),
   );
   dispatch(setAccount(accountId));
-  dispatch(authActions.setActiveAccount({ profile: { account_id: accountId } }));
+  void persistActiveAccount(dispatch, accountId);
   return true;
+};
+
+// Account selection writes are sent one at a time and only the newest target is sent, so the
+// server's final choice matches the last selection even if it handles requests out of order.
+let selectionSeq = 0;
+let selectionChain: Promise<unknown> = Promise.resolve();
+
+// A failed write is reported by the thunk itself (error toast); the local selection is kept, as
+// a profile refresh keeps it too, so a newer choice is never rolled back by an older failure.
+const persistActiveAccount = (dispatch: AppDispatch, accountId: number) => {
+  const seq = ++selectionSeq;
+  const send = async () => {
+    if (seq !== selectionSeq) return;
+    await dispatch(authActions.setActiveAccount({ profile: { account_id: accountId } }));
+  };
+  selectionChain = selectionChain.then(send, send);
+  return selectionChain;
+};
+
+export type AccountSwitchTarget =
+  | { status: 'none' }
+  | { status: 'active' }
+  | { status: 'inaccessible' }
+  | { status: 'switch'; accountId: number };
+
+// Tells apart "no account named", "already active" and "not a member account".
+export const getAccountSwitchTarget = (accountId?: number | null): AccountSwitchTarget => {
+  if (!accountId) return { status: 'none' };
+  const { user } = getStore().getState().auth;
+  if (!user) return { status: 'inaccessible' };
+  const hasAccess = (user.accounts ?? []).some(
+    (account: Account) => Number(account.id) === Number(accountId),
+  );
+  if (!hasAccess) return { status: 'inaccessible' };
+  if (Number(user.account_id) === Number(accountId)) return { status: 'active' };
+  return { status: 'switch', accountId };
 };
 
 // Returns null when no switch is needed or possible: id missing, already active, or not a member.
 export const resolveAccountSwitch = (accountId?: number | null): number | null => {
-  if (!accountId) {
-    return null;
-  }
-  const { user } = getStore().getState().auth;
-  if (!user || Number(user.account_id) === Number(accountId)) {
-    return null;
-  }
-  const hasAccess = (user.accounts ?? []).some(
-    (account: Account) => Number(account.id) === Number(accountId),
-  );
-  return hasAccess ? accountId : null;
+  const target = getAccountSwitchTarget(accountId);
+  return target.status === 'switch' ? target.accountId : null;
 };

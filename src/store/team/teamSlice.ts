@@ -15,7 +15,12 @@ const initialState = teamAdapter.getInitialState<TeamState>({
 const teamSlice = createSlice({
   name: 'team',
   initialState,
-  reducers: {},
+  reducers: {
+    clearTeams: state => {
+      teamAdapter.removeAll(state);
+      state.isLoading = false;
+    },
+  },
   extraReducers: builder => {
     builder
       .addCase(teamActions.fetchTeams.pending, state => {
@@ -32,4 +37,5 @@ const teamSlice = createSlice({
   },
 });
 
+export const { clearTeams } = teamSlice.actions;
 export default teamSlice.reducer;

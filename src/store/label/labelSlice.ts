@@ -15,7 +15,12 @@ const initialState = labelAdapter.getInitialState<LabelState>({
 const labelSlice = createSlice({
   name: 'labels',
   initialState,
-  reducers: {},
+  reducers: {
+    clearLabels: state => {
+      labelAdapter.removeAll(state);
+      state.isLoading = false;
+    },
+  },
   extraReducers: builder => {
     builder
       .addCase(labelActions.fetchLabels.pending, state => {
@@ -32,4 +37,5 @@ const labelSlice = createSlice({
   },
 });
 
+export const { clearLabels } = labelSlice.actions;
 export default labelSlice.reducer;

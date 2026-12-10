@@ -4,7 +4,7 @@ import { ScrollView } from 'react-native';
 
 import { SearchBar } from '@/components-next';
 import { useAppDispatch, useAppSelector } from '@/hooks';
-import { filterLabels } from '@/store/label/labelSelectors';
+import { filterLabels, selectLabelsState } from '@/store/label/labelSelectors';
 import { Label } from '@/types/common/Label';
 import {
   selectSelectedIds,
@@ -57,7 +57,11 @@ export const UpdateLabels = () => {
 
   const allLabels = useAppSelector(state => filterLabels(state, searchTerm));
 
+  // Labels belong to the active account; don't build bulk writes while they are being reloaded.
+  const labelsLoading = useAppSelector(state => selectLabelsState(state).isLoading);
+
   const handleLabelPress = (_selectedLabel: string) => {
+    if (labelsLoading) return;
     const result = toggleLabel(selectedLabels, _selectedLabel);
     setSelectedLabels(result.selected);
     dispatch(

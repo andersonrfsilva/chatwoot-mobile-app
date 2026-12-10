@@ -1,3 +1,5 @@
+import { getStateFromPath } from '@react-navigation/native';
+import { extractConversationIdFromUrl } from '@/utils/conversationUtils';
 import { AppNavigationContainer } from '../index';
 
 const mockState = {
@@ -10,6 +12,9 @@ let mockOpen: (message: typeof mockMessage) => void;
 let mockInitialUrl: string | null = null;
 const mockResolve = jest.fn((..._args: unknown[]) => mockLink);
 const mockSwitch = jest.fn();
+const mockTarget = jest.fn((_accountId?: number): { status: string; accountId?: number } => ({
+  status: 'none',
+}));
 
 jest.mock('react', () => {
   const actual = jest.requireActual('react');
@@ -65,7 +70,7 @@ jest.mock('@/store/settings/settingsSelectors', () => ({
 }));
 jest.mock('@/store/storeAccessor', () => ({ getStore: () => ({ getState: () => mockState }) }));
 jest.mock('@/utils/accountUtils', () => ({
-  resolveAccountSwitch: jest.fn(),
+  getAccountSwitchTarget: (accountId?: number) => mockTarget(accountId),
   switchAccount: (...args: unknown[]) => mockSwitch(...args),
 }));
 jest.mock('@/constants', () => ({ SSO_CALLBACK_URL: 'chatwootapp://sso' }));
@@ -78,12 +83,15 @@ jest.mock('@/utils/ssoUtils', () => ({
   SsoUtils: { parseCallbackUrl: jest.fn(), handleSsoCallback: jest.fn() },
 }));
 jest.mock('@/theme/fonts', () => ({ APP_FONTS: {} }));
+jest.mock('@/services/APIService', () => ({ setUnauthorizedHandler: jest.fn() }));
+jest.mock('@/store/settings/sessionTeardown', () => ({ signOut: jest.fn() }));
 jest.mock('@/hooks/useAndroidPushRegistration', () => ({ useAndroidPushRegistration: jest.fn() }));
 
 describe('push navigation', () => {
   beforeEach(() => {
     mockInitialUrl = null;
     mockResolve.mockClear();
+    mockSwitch.mockClear();
   });
   it('resolves initial and background taps against current state', async () => {
     const { linking } = AppNavigationContainer().props;
@@ -114,6 +122,23 @@ describe('push navigation', () => {
     mockState.auth.headers = null as never;
     expect(linking.getStateFromPath('conversation/1/42', {})).toBeUndefined();
     mockState.auth.headers = headers;
+  });
+  it('rejects a web link to an account the agent cannot access', () => {
+    const { linking } = AppNavigationContainer().props;
+    (extractConversationIdFromUrl as jest.Mock).mockReturnValue(42);
+    (getStateFromPath as jest.Mock).mockReturnValue({ routes: [{ params: { accountId: 9 } }] });
+    mockTarget.mockReturnValueOnce({ status: 'inaccessible' });
+    expect(linking.getStateFromPath('/app/accounts/9/conversations/42', {})).toBeUndefined();
+    mockTarget.mockReturnValueOnce({ status: 'active' });
+    expect(linking.getStateFromPath('/app/accounts/1/conversations/42', {})).toEqual({
+      routes: [
+        {
+          name: 'ChatScreen',
+          params: { conversationId: 42, primaryActorId: undefined, primaryActorType: undefined },
+        },
+      ],
+    });
+    expect(mockSwitch).not.toHaveBeenCalled();
   });
   it('keeps external links ahead of initial pushes', async () => {
     mockInitialUrl = 'https://example.com/path';
