@@ -461,6 +461,7 @@
     "HEADER_TITLE": "Settings",
     "SET_AVAILABILITY": "Set yourself as",
     "CHANGE_AVAILABILITY": "Set availability",
+    "SWITCH_ACCOUNT_FAILED": "Could not switch account",
     "AVAILABILITY_ERROR": "Couldn't change your status. Please try again.",
     "AVAILABILITY": "Availability",
     "STATUS": "Status",
