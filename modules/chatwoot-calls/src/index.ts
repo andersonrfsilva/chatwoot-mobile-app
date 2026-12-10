@@ -59,6 +59,26 @@ export const clearConversationCardSession = () =>
   guardCards('clearConversationCardSession', undefined, () =>
     ChatwootCallsModule?.clearConversationCardSession?.(),
   );
+export const startLocalNotificationService = () =>
+  guardCards(
+    'startLocalNotificationService',
+    false,
+    () => ChatwootCallsModule?.startLocalNotificationService?.() ?? false,
+  );
+export const stopLocalNotificationService = () =>
+  guardCards('stopLocalNotificationService', undefined, () =>
+    ChatwootCallsModule?.stopLocalNotificationService?.(),
+  );
+export const isLocalNotificationServiceRunning = () =>
+  guardCards(
+    'isLocalNotificationServiceRunning',
+    false,
+    () => ChatwootCallsModule?.isLocalNotificationServiceRunning?.() ?? false,
+  );
+export const publishLocalConversationCard = (data: Record<string, string>) =>
+  guardCards('publishLocalConversationCard', undefined, () =>
+    ChatwootCallsModule?.publishLocalConversationCard?.(data),
+  );
 export const snapshotConversationCard = (
   origin: string,
   recipient: string,

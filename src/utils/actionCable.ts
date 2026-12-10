@@ -61,6 +61,12 @@ import { systemCall, systemEndReason } from '@/services/voice/systemCall';
 
 import { callActions } from '@/store/call/callActions';
 import { clearActiveCall, clearLocalCall } from '@/store/call/callSlice';
+import { AppState, Platform } from 'react-native';
+import {
+  isLocalNotificationServiceRunning,
+  publishLocalConversationCard,
+} from '@/services/voice/chatwootCalls';
+import { localConversationCard } from './localConversationCard';
 
 interface ActionCableConfig {
   pubSubToken: string;
@@ -281,6 +287,19 @@ class ActionCableConnector extends BaseActionCableConnector {
   onNotificationCreated = (data: NotificationCreatedResponse) => {
     const notification: NotificationCreatedResponse = transformNotificationCreatedResponse(data);
     store.dispatch(addNotification(notification));
+    if (
+      Platform.OS === 'android' &&
+      process.env.EXPO_PUBLIC_CHATWOOT_TEST_NO_FCM === '1' &&
+      AppState.currentState !== 'active' &&
+      isLocalNotificationServiceRunning()
+    ) {
+      const state = store.getState();
+      const userId = state.auth.user?.id;
+      if (state.auth.headers && userId && state.settings.installationUrl) {
+        const card = localConversationCard(notification, state.settings.installationUrl, userId);
+        if (card) publishLocalConversationCard(card);
+      }
+    }
   };
 
   onNotificationUpdated = (data: NotificationCreatedResponse) => {

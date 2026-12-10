@@ -24,6 +24,7 @@ interface SettingsState {
   // logout, so the token is only usable for the same user on the same installation.
   pushRegistration: PushRegistration | null;
   compactChat: boolean;
+  localWatcherEnabled: boolean;
 }
 const initialState: SettingsState = {
   baseUrl: 'app.chatwoot.com',
@@ -49,6 +50,7 @@ const initialState: SettingsState = {
   pushToken: '',
   pushRegistration: null,
   compactChat: false,
+  localWatcherEnabled: true,
 };
 export const settingsSlice = createSlice({
   name: 'settings',
@@ -65,6 +67,9 @@ export const settingsSlice = createSlice({
     },
     resetNotificationSettings: state => {
       state.notificationSettings = initialState.notificationSettings;
+    },
+    setLocalWatcherEnabled: (state, action: PayloadAction<boolean>) => {
+      state.localWatcherEnabled = action.payload;
     },
     resetSettings: state => {
       state.uiFlags.isSettingUrl = false;
@@ -141,5 +146,6 @@ export const {
   setPushRegistration,
   clearPushRegistration,
   setCompactChat,
+  setLocalWatcherEnabled,
 } = settingsSlice.actions;
 export default settingsSlice.reducer;
