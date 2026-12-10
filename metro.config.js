@@ -13,14 +13,6 @@ const config = {
   ...sentryConfig,
 };
 
-// Set by scripts/xlinx/build-apk.sh when dependencies live in a pnpm virtual store outside the tree.
-if (process.env.XLINX_PNPM_STORE) {
-  config.resolver.nodeModulesPaths = [
-    ...(config.resolver.nodeModulesPaths ?? []),
-    path.resolve(process.env.XLINX_PNPM_STORE),
-  ];
-}
-
 module.exports = withStorybook(config, {
   enabled: process.env.NODE_ENV !== 'production',
   onDisabledRemoveStorybook: true,
