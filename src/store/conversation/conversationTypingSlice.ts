@@ -27,6 +27,7 @@ const conversationTypingSlice = createSlice({
       );
       if (!hasUserRecordAlready) {
         state.records = {
+          ...state.records,
           [conversationId]: [...records, user],
         };
       }
