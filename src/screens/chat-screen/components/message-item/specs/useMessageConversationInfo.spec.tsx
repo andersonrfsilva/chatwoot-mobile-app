@@ -67,6 +67,7 @@ test('exposes channel, inbox and reply permission', () => {
     channel: 'Channel::Whatsapp',
     inboxId: 7,
     canReply: true,
+    isGroup: false,
   });
 });
 

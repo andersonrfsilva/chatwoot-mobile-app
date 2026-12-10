@@ -49,6 +49,7 @@ import { BubbleTail } from './BubbleTail';
 import { useMessageConversationInfo } from './useMessageConversationInfo';
 import { deleteMessageWithFeedback, isPersistedMessage } from './messageActions';
 import { CaptainAvatar } from './CaptainAvatar';
+import { senderNameColor, splitGroupSender } from './groupSender';
 import { usePaneRightInset } from '@/navigation/split/usePaneRightInset';
 import { useIsInDetailPane } from '@/navigation/split/SplitViewContext';
 
@@ -200,7 +201,7 @@ const MessageWrapper = ({
     : shouldGroupWithPrevious && orientation === ORIENTATION.LEFT && (!compact || shouldShowAvatar);
   const isRight = orientation === ORIENTATION.RIGHT;
   const isCompactBubble = compact && !item.private && variant === MESSAGE_VARIANTS.AGENT;
-  // Another agent's reply: same side as ours (compact mode), tinted to tell them apart.
+  // Another agent's reply (left side, compact mode): tinted to tell it from the contact.
   const isOtherAgent = !isOwnMessage && item.messageType === MESSAGE_TYPES.OUTGOING;
   const compactBubbleClass = tailwind.isDark
     ? isOtherAgent
@@ -228,7 +229,17 @@ const MessageWrapper = ({
     !!avatarInfo.name &&
     ((orientation === ORIENTATION.LEFT && shouldShowAvatar) ||
       (orientation === ORIENTATION.RIGHT && !isOwnMessage));
-  const shouldShowSenderName = !IOS_DESIGN && hasAvatar && !!avatarInfo.name;
+  // Compact mode names other senders (agents, group participants) on top of their first bubble.
+  const compactSenderName =
+    compact &&
+    !IOS_DESIGN &&
+    !isRight &&
+    shouldShowAvatar &&
+    !avatarInfo.isBot &&
+    !shouldGroupWithNext &&
+    !!avatarInfo.name;
+  const shouldShowSenderName =
+    !IOS_DESIGN && hasAvatar && !!avatarInfo.name && !(compact && !avatarInfo.isBot);
   const shouldShowTail = hasAvatar && !isRight && variant !== MESSAGE_VARIANTS.UNSUPPORTED;
 
   return (
@@ -292,6 +303,16 @@ const MessageWrapper = ({
                   : '',
                 shouldShowTail ? 'rounded-bl-none' : '',
               )}>
+              {compactSenderName ? (
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    tailwind.style('mb-0.5 text-[13px] leading-[18px] font-inter-medium-24'),
+                    { color: senderNameColor(avatarInfo.name || '', tailwind.isDark) },
+                  ]}>
+                  {capitalizeWords(avatarInfo.name || '')}
+                </Text>
+              ) : null}
               {children}
               {/* Highlight overlay for target message */}
               {isTargetMessage && (
@@ -383,7 +404,13 @@ export const MessageComponent = (props: MessageComponentProps) => {
 
   const hapticSelection = useHaptic();
   const compact = useAppSelector(selectCompactChat);
-  const { channel, inboxId, canReply } = useMessageConversationInfo(conversationId);
+  const { channel, inboxId, canReply, isGroup } = useMessageConversationInfo(conversationId);
+  // WhatsApp group: show the participant (content prefix) as the sender, like WhatsApp does.
+  const groupSender =
+    compact && isGroup && messageType === MESSAGE_TYPES.INCOMING && !item.private
+      ? splitGroupSender(item)
+      : null;
+  const bubbleItem = groupSender ? { ...item, content: groupSender.body } : item;
   const inbox = useAppSelector(state => (inboxId ? selectInboxById(state, inboxId) : undefined));
 
   const variant = () => {
@@ -519,7 +546,7 @@ export const MessageComponent = (props: MessageComponentProps) => {
 
   const shouldShowAvatar = () => {
     if (messageType === MESSAGE_TYPES.ACTIVITY) return false;
-    if (compact && messageType === MESSAGE_TYPES.INCOMING) return false;
+    if (compact && messageType === MESSAGE_TYPES.INCOMING && !groupSender) return false;
     if (orientation() === ORIENTATION.RIGHT && !IOS_DESIGN) return false;
     return true;
   };
@@ -553,15 +580,6 @@ export const MessageComponent = (props: MessageComponentProps) => {
     if (isMyMessage()) {
       return ORIENTATION.RIGHT;
     }
-    if (
-      compact &&
-      !item.private &&
-      messageType === MESSAGE_TYPES.OUTGOING &&
-      sender &&
-      !isBotSender(sender.type)
-    ) {
-      return ORIENTATION.RIGHT;
-    }
     if (messageType === MESSAGE_TYPES.ACTIVITY) return ORIENTATION.CENTER;
     return ORIENTATION.LEFT;
   };
@@ -577,6 +595,9 @@ export const MessageComponent = (props: MessageComponentProps) => {
   };
 
   const avatarInfo = () => {
+    if (groupSender) {
+      return { name: groupSender.name, src: { uri: null } };
+    }
     if (!sender || isBotSender(sender.type)) {
       return {
         name: i18n.t('CONVERSATION.BOT'),
@@ -640,10 +661,10 @@ export const MessageComponent = (props: MessageComponentProps) => {
     // }
     else if (attachments?.length >= 1 || isReplyMessage) {
       messageContent = (
-        <ComposedBubble item={item} variant={variant()} orientation={orientation()} />
+        <ComposedBubble item={bubbleItem} variant={variant()} orientation={orientation()} />
       );
-    } else if (item.content) {
-      messageContent = <TextBubble item={item} variant={variant()} />;
+    } else if (bubbleItem.content) {
+      messageContent = <TextBubble item={bubbleItem} variant={variant()} />;
     } else {
       return <View />;
     }

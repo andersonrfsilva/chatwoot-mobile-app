@@ -20,6 +20,7 @@ import { useScrollToMessage } from './useScrollToMessage';
 import { useTailwind } from '@/theme/useTailwind';
 import { conversationParticipantActions } from '@/store/conversation-participant/conversationParticipantActions';
 import { createMessageRowBuilder } from './messageRows';
+import { isGroupIdentifier } from '../message-item/groupSender';
 import { selectInboxById } from '@/store/inbox/inboxSelectors';
 import {
   selectCurrentUserAccountId,
@@ -283,7 +284,11 @@ export const MessagesListContainer = () => {
   }, [conversationId, messageId]);
 
   const buildRows = useMemo(createMessageRowBuilder, []);
-  const messagesWithGrouping = useMemo(() => buildRows(messages), [buildRows, messages]);
+  const isGroup = isGroupIdentifier(conversation?.meta?.sender?.identifier);
+  const messagesWithGrouping = useMemo(
+    () => buildRows(messages, isGroup),
+    [buildRows, messages, isGroup],
+  );
 
   const { inboxId } = conversation || {};
   const inbox = useAppSelector(state => (inboxId ? selectInboxById(state, inboxId) : undefined));

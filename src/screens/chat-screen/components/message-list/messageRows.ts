@@ -1,18 +1,25 @@
 import { MESSAGE_TYPES } from '@/constants';
 import type { Message } from '@/types';
 import { formatDate } from '@/utils/dateTimeUtils';
+import { splitGroupSender } from '../message-item/groupSender';
 
 export type DateSeparator = { date: string; type: 'date' };
 export type MessageOrDate = Message | DateSeparator;
 
-const senderIdOf = (message: Message) => message.senderId ?? message.sender?.id;
+// In a WhatsApp group every incoming message comes from the group contact; the participant is
+// the content prefix, so it is part of the sender.
+const senderIdOf = (message: Message, isGroup: boolean) => {
+  const id = message.senderId ?? message.sender?.id;
+  if (!isGroup || message.messageType !== MESSAGE_TYPES.INCOMING || id == null) return id;
+  return `${id}:${splitGroupSender(message)?.name ?? ''}`;
+};
 
 /**
  * Determines if a message should be grouped with the next message.
  * @param index - Index of the current message
  * @param list - Flat list of messages and date separators
  */
-const shouldGroupWithNext = (index: number, list: MessageOrDate[]) => {
+const shouldGroupWithNext = (index: number, list: MessageOrDate[], isGroup: boolean) => {
   if (index < 0 || index === list.length - 1) return false;
 
   const current = list[index];
@@ -21,7 +28,7 @@ const shouldGroupWithNext = (index: number, list: MessageOrDate[]) => {
   if ('date' in current || 'date' in next) return false;
   if (!current.id || !next.id) return false;
   if (next.status === 'failed') return false;
-  if (senderIdOf(next) !== senderIdOf(current)) return false;
+  if (senderIdOf(next, isGroup) !== senderIdOf(current, isGroup)) return false;
 
   const areBothTemplates =
     next.messageType === MESSAGE_TYPES.TEMPLATE && current.messageType === MESSAGE_TYPES.TEMPLATE;
@@ -31,14 +38,14 @@ const shouldGroupWithNext = (index: number, list: MessageOrDate[]) => {
   return Math.floor(next.createdAt / 60) === Math.floor(current.createdAt / 60);
 };
 
-const isSameSenderAsAbove = (index: number, list: MessageOrDate[]) => {
+const isSameSenderAsAbove = (index: number, list: MessageOrDate[], isGroup: boolean) => {
   const current = list[index];
   const above = list[index + 1];
   if (!current || !above || 'date' in current || 'date' in above) return false;
-  const currentSenderId = senderIdOf(current);
+  const currentSenderId = senderIdOf(current, isGroup);
   return (
     !!currentSenderId &&
-    currentSenderId === senderIdOf(above) &&
+    currentSenderId === senderIdOf(above, isGroup) &&
     current.messageType === above.messageType
   );
 };
@@ -58,7 +65,7 @@ export const createMessageRowBuilder = () => {
   const rowsByMessage = new WeakMap<Message, Message>();
   let separators = new Map<string, DateSeparator>();
 
-  return (messages: Message[]): MessageOrDate[] => {
+  return (messages: Message[], isGroup = false): MessageOrDate[] => {
     const nextSeparators = new Map<string, DateSeparator>();
     const separatorFor = (date: string) => {
       const separator = separators.get(date) ?? { date, type: 'date' as const };
@@ -78,10 +85,10 @@ export const createMessageRowBuilder = () => {
     const rows = flat.map((item, index): MessageOrDate => {
       if ('date' in item) return item;
       const flags: Flags = {
-        groupWithNext: shouldGroupWithNext(index, flat),
-        groupWithPrevious: shouldGroupWithNext(index - 1, flat),
-        sameSenderAsAbove: isSameSenderAsAbove(index, flat),
-        sameSenderAsBelow: isSameSenderAsAbove(index - 1, flat),
+        groupWithNext: shouldGroupWithNext(index, flat, isGroup),
+        groupWithPrevious: shouldGroupWithNext(index - 1, flat, isGroup),
+        sameSenderAsAbove: isSameSenderAsAbove(index, flat, isGroup),
+        sameSenderAsBelow: isSameSenderAsAbove(index - 1, flat, isGroup),
       };
       const previous = rowsByMessage.get(item);
       if (

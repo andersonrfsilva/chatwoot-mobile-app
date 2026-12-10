@@ -30,6 +30,18 @@ describe('createMessageRowBuilder', () => {
     expect(rows[1]).toMatchObject({ groupWithNext: false, groupWithPrevious: true });
   });
 
+  it('splits a WhatsApp group run when the participant changes', () => {
+    const build = createMessageRowBuilder();
+    const said = (id: number, content: string) =>
+      ({ ...message(id, 20), content }) as unknown as Message;
+    const list = [said(3, 'Ana: tchau'), said(2, 'Ana: oi'), said(1, 'Beto: bom dia')];
+
+    const rows = build(list, true);
+    expect(rows[1]).toMatchObject({ groupWithPrevious: true, groupWithNext: false });
+    expect(rows[2]).toMatchObject({ groupWithPrevious: false });
+    expect(build(list)[1]).toMatchObject({ groupWithNext: true });
+  });
+
   it('keeps unchanged rows and separators when one message arrives', () => {
     const build = createMessageRowBuilder();
     const older = [message(2, 86400 + 70, 2), message(1, 10)];
