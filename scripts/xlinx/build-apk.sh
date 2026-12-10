@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
-# Builds the "Chatwoot XLinx" release APK (arm64) in this checkout; android/ is generated and git/Syncthing-ignored.
-# Env overrides: ANDROID_HOME, XLINX_ANDROID_PACKAGE.
+# Builds the "Chatwoot XLinx" release APK (arm64) in a /tmp copy of this checkout, with its own node_modules
+# (a symlinked node_modules from outside the copy breaks mergeReleaseResources).
+# Env overrides: XLINX_BUILD_DIR, ANDROID_HOME, XLINX_ANDROID_PACKAGE.
 set -euo pipefail
 
-cd "$(dirname "${BASH_SOURCE[0]}")/../.."
-[ -x node_modules/.bin/expo ] || { echo "run: npx pnpm@10.11.0 install --frozen-lockfile" >&2; exit 1; }
+src="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+dest="${XLINX_BUILD_DIR:-/tmp/chatwoot-xlinx-build}"
+mkdir -p "$dest"
+rsync -a --delete --exclude=/.git --exclude=/node_modules --exclude=/android "$src"/ "$dest"/
+cd "$dest"
+npx -y pnpm@10.11.0 install --frozen-lockfile --prefer-offline
 
 export CI=1 NODE_ENV=production EXPO_NO_TELEMETRY=1 SENTRY_DISABLE_AUTO_UPLOAD=true
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
@@ -14,4 +19,4 @@ export EXPO_PUBLIC_MINIMUM_CHATWOOT_VERSION="${EXPO_PUBLIC_MINIMUM_CHATWOOT_VERS
 
 node_modules/.bin/expo prebuild --platform android --no-install --clean
 (cd android && ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --console=plain --max-workers=4)
-ls -la "$PWD/android/app/build/outputs/apk/release/app-release.apk"
+ls -la "$dest/android/app/build/outputs/apk/release/app-release.apk"
