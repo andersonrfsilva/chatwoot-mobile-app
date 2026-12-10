@@ -47,6 +47,7 @@ import { Avatar } from '@/components-next';
 import { useTargetMessageAnimation } from './useTargetMessageAnimation';
 import { useMessageEntrance } from './useMessageEntrance';
 import { BubbleTail } from './BubbleTail';
+import { deleteMessageWithFeedback, isPersistedMessage } from './messageActions';
 import { CaptainAvatar } from './CaptainAvatar';
 import { usePaneRightInset } from '@/navigation/split/usePaneRightInset';
 import { useIsInDetailPane } from '@/navigation/split/SplitViewContext';
@@ -418,10 +419,8 @@ export const MessageComponent = (props: MessageComponentProps) => {
     }
   };
 
-  const handleDeleteMessage = async (messageId: number) => {
-    await dispatch(conversationActions.deleteMessage({ conversationId, messageId }));
-    showToast({ message: i18n.t('CONVERSATION.DELETE_MESSAGE_SUCCESS') });
-  };
+  const handleDeleteMessage = (messageId: number) =>
+    deleteMessageWithFeedback(dispatch, conversationId, messageId);
 
   const handleQuoteReply = (message: Message) => {
     dispatch(setQuoteMessage(message));
@@ -464,6 +463,7 @@ export const MessageComponent = (props: MessageComponentProps) => {
     const hasText = !!content;
     const hasAttachments = !!(attachments && attachments.length > 0);
     const isDeleted = message.contentAttributes?.deleted;
+    const isPersisted = isPersistedMessage(message);
     const isFailedOrProcessing =
       messageStatus === MESSAGE_STATUS.FAILED || messageStatus === MESSAGE_STATUS.PROGRESS;
 
@@ -482,7 +482,7 @@ export const MessageComponent = (props: MessageComponentProps) => {
 
       const targetLanguage = i18n.locale?.split('_')[0] || 'en';
       const hasTranslationForLocale = !!message.contentAttributes?.translations?.[targetLanguage];
-      if (!hasTranslationForLocale) {
+      if (!hasTranslationForLocale && isPersisted) {
         menuOptions.push({
           title: i18n.t('CONVERSATION.LONG_PRESS_ACTIONS.TRANSLATE'),
           icon: <TranslateIcon />,
@@ -501,7 +501,7 @@ export const MessageComponent = (props: MessageComponentProps) => {
       });
     }
 
-    if (hasAttachments || hasText) {
+    if ((hasAttachments || hasText) && isPersisted) {
       menuOptions.push({
         title: i18n.t('CONVERSATION.LONG_PRESS_ACTIONS.DELETE_MESSAGE'),
         icon: <Trash />,
