@@ -495,6 +495,9 @@
     "EMPTY_MORE_TEXT": "Once you start receiving notifications, they'll appear here.",
     "ALL_NOTIFICATION_LOADED": "All notifications loaded",
     "MARK_ALL": "Mark all as read",
+    "CLEAR_READ": "Clear read",
+    "CLEAR_READ_CONFIRM_TITLE": "Clear read notifications?",
+    "CLEAR_READ_CONFIRM_MESSAGE": "Every read notification will be deleted. Unread ones stay.",
     "CANCEL": "Cancel",
     "DELETE": "Delete",
     "TYPES": {
@@ -524,7 +527,8 @@
       "DELETE": "Notification deleted",
       "MARK_ALL_READ": "All notifications marked as read",
       "DELETE_ALL": "All notifications deleted",
-      "DELETE_ALL_READ": "All read notifications deleted"
+      "DELETE_ALL_READ": "All read notifications deleted",
+      "DELETE_ALL_READ_FAILED": "Could not delete read notifications"
     }
   },
   "AVAILABILITY": {

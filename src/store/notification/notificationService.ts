@@ -26,6 +26,10 @@ export class NotificationService {
     await apiService.post(`notifications/read_all`);
   }
 
+  static async deleteAllRead(): Promise<void> {
+    await apiService.post('notifications/destroy_all', { type: 'read' });
+  }
+
   static async markOneAsRead(
     notificationId: number,
     config: AccountScopedRequestConfig,

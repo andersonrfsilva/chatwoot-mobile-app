@@ -5,7 +5,7 @@ import Animated from 'react-native-reanimated';
 
 import { Sheet } from '@/components-next/common/sheet/Sheet';
 import { Icon } from '@/components-next/common/icon';
-import { DoubleCheckIcon, InboxFilterIcon } from '@/svg-icons';
+import { DoubleCheckIcon, InboxFilterIcon, Trash } from '@/svg-icons';
 import { IOS_DESIGN, useIsSplitLayout, useSideTabBarLayout } from '@/utils';
 import { InboxFilters } from './InboxFilters';
 import { InboxSortMenu, useIsInboxSortChanged } from './InboxSortMenu';
@@ -19,11 +19,12 @@ import {
 
 type InboxHeaderProps = {
   markAllAsRead: () => void;
+  clearRead: () => void;
 };
 
 export const InboxHeader = (props: InboxHeaderProps) => {
   const tailwind = useTailwind();
-  const { markAllAsRead } = props;
+  const { markAllAsRead, clearRead } = props;
   const { inboxFiltersSheetRef } = useRefsContext();
   const handleToggleState = () => {
     inboxFiltersSheetRef.current?.present();
@@ -40,6 +41,11 @@ export const InboxHeader = (props: InboxHeaderProps) => {
           onPress={markAllAsRead}
           accessibilityLabel={i18n.t('NOTIFICATION.MARK_ALL')}
         />
+        <SideToolbarButton
+          icon={<Trash />}
+          onPress={clearRead}
+          accessibilityLabel={i18n.t('NOTIFICATION.CLEAR_READ')}
+        />
         <InboxSortMenu>
           <SideToolbarButton
             icon={<InboxFilterIcon stroke={tailwind.color('text-gray-950')} />}
@@ -49,7 +55,7 @@ export const InboxHeader = (props: InboxHeaderProps) => {
         </InboxSortMenu>
       </>
     ),
-    [markAllAsRead, isSortChanged, tailwind],
+    [markAllAsRead, clearRead, isSortChanged, tailwind],
   );
   const isSideLayout = useSideToolbar(actionItems, !isSplit);
 
@@ -66,6 +72,11 @@ export const InboxHeader = (props: InboxHeaderProps) => {
               icon={<DoubleCheckIcon stroke={tailwind.color('text-gray-950')} />}
               onPress={markAllAsRead}
               accessibilityLabel={i18n.t('NOTIFICATION.MARK_ALL')}
+            />
+            <GlassCircleButton
+              icon={<Trash />}
+              onPress={clearRead}
+              accessibilityLabel={i18n.t('NOTIFICATION.CLEAR_READ')}
             />
           </Animated.View>
           <Animated.Text
@@ -94,9 +105,16 @@ export const InboxHeader = (props: InboxHeaderProps) => {
           style={[
             tailwind.style('flex flex-row justify-between items-center px-4 pt-2 pb-[12px]'),
           ]}>
-          <Animated.View style={tailwind.style('flex-1')}>
+          <Animated.View style={tailwind.style('flex-1 flex-row items-center gap-4')}>
             <Pressable hitSlop={16} onPress={markAllAsRead}>
               <Icon icon={<DoubleCheckIcon />} size={24} />
+            </Pressable>
+            <Pressable
+              hitSlop={16}
+              onPress={clearRead}
+              accessibilityRole="button"
+              accessibilityLabel={i18n.t('NOTIFICATION.CLEAR_READ')}>
+              <Icon icon={<Trash />} size={24} />
             </Pressable>
           </Animated.View>
           <Animated.View style={tailwind.style('flex-1')}>

@@ -1,6 +1,6 @@
 import { useTailwind } from '@/theme/useTailwind';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, RefreshControl, StatusBar } from 'react-native';
+import { ActivityIndicator, Alert, RefreshControl, StatusBar } from 'react-native';
 import Animated, { SharedValue } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { SplitView } from '@/navigation/split/SplitView';
@@ -21,10 +21,15 @@ import {
   selectIsAllNotificationsFetched,
   selectIsLoadingNotifications,
   getFilteredNotifications,
+  selectClearReadPending,
+  selectNotificationsReloadToken,
 } from '@/store/notification/notificationSelectors';
 import { InboxHeader, InboxItemContainer } from './components';
 import { useInboxListStateContext } from '@/context';
-import { resetNotifications } from '@/store/notification/notificationSlice';
+import {
+  requestNotificationsReload,
+  resetNotifications,
+} from '@/store/notification/notificationSlice';
 import { showToast } from '@/utils/toastUtils';
 import { IOS_DESIGN, useTabBarHeight, useIsSplitLayout, useSideTabBarLayout } from '@/utils';
 import i18n from '@/i18n';
@@ -61,6 +66,9 @@ const InboxList = ({
   const isAllNotificationsFetched = useAppSelector(selectIsAllNotificationsFetched);
   const sortOrder = useAppSelector(selectSortOrder);
   const accountId = useAppSelector(selectCurrentUserAccountId);
+
+  const clearReadPending = useAppSelector(selectClearReadPending);
+  const reloadToken = useAppSelector(selectNotificationsReloadToken);
 
   const notifications = useAppSelector(state => getFilteredNotifications(state, sortOrder));
 
@@ -133,6 +141,22 @@ const InboxList = ({
   }, [accountId, fetchNotifications, sortOrder]);
   useInboxRevalidation(revalidateNotifications);
 
+  // Offset pagination shifts after a bulk clear: reload page 1 once the server state has flipped.
+  const previousReloadToken = useRef(reloadToken);
+  useEffect(() => {
+    if (previousReloadToken.current === reloadToken) return;
+    previousReloadToken.current = reloadToken;
+    clearAndFetchNotifications(sortOrder);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reloadToken]);
+
+  // Fallback when no notification.deleted socket event arrives.
+  useEffect(() => {
+    if (!clearReadPending) return;
+    const timer = setTimeout(() => dispatch(requestNotificationsReload()), 5000);
+    return () => clearTimeout(timer);
+  }, [clearReadPending, dispatch]);
+
   const onChangePageNumber = () => {
     const nextPageNumber = pageNumber + 1;
     setPageNumber(nextPageNumber);
@@ -141,7 +165,10 @@ const InboxList = ({
 
   const handleOnEndReached = () => {
     const shouldLoadMoreConversations =
-      isFlashListReady && !isAllNotificationsFetched && !isNotificationsLoading;
+      isFlashListReady &&
+      !isAllNotificationsFetched &&
+      !isNotificationsLoading &&
+      !clearReadPending;
     if (shouldLoadMoreConversations) {
       onChangePageNumber();
     }
@@ -267,10 +294,36 @@ const InboxScreen = () => {
 
   // Memoize the markAllAsRead callback
   const markAllAsRead = useCallback(async () => {
-    await dispatch(notificationActions.markAllAsRead());
-    showToast({
-      message: i18n.t('NOTIFICATION.ALERTS.MARK_ALL_READ'),
-    });
+    const result = await dispatch(notificationActions.markAllAsRead());
+    if (notificationActions.markAllAsRead.fulfilled.match(result)) {
+      showToast({
+        message: i18n.t('NOTIFICATION.ALERTS.MARK_ALL_READ'),
+      });
+    }
+  }, [dispatch]);
+
+  const clearRead = useCallback(() => {
+    Alert.alert(
+      i18n.t('NOTIFICATION.CLEAR_READ_CONFIRM_TITLE'),
+      i18n.t('NOTIFICATION.CLEAR_READ_CONFIRM_MESSAGE'),
+      [
+        { text: i18n.t('NOTIFICATION.CANCEL'), style: 'cancel' },
+        {
+          text: i18n.t('NOTIFICATION.DELETE'),
+          style: 'destructive',
+          onPress: async () => {
+            const result = await dispatch(notificationActions.deleteAllRead());
+            showToast({
+              message: i18n.t(
+                notificationActions.deleteAllRead.fulfilled.match(result)
+                  ? 'NOTIFICATION.ALERTS.DELETE_ALL_READ'
+                  : 'NOTIFICATION.ALERTS.DELETE_ALL_READ_FAILED',
+              ),
+            });
+          },
+        },
+      ],
+    );
   }, [dispatch]);
 
   return (
@@ -312,12 +365,12 @@ const InboxScreen = () => {
                 scrollY={scrollEdge.scrollY}
                 onHeightChange={setHeaderHeight}
                 insetSides={!isSplit}>
-                <InboxHeader markAllAsRead={markAllAsRead} />
+                <InboxHeader markAllAsRead={markAllAsRead} clearRead={clearRead} />
               </ScrollEdgeHeader>
             </>
           ) : (
             <>
-              <InboxHeader markAllAsRead={markAllAsRead} />
+              <InboxHeader markAllAsRead={markAllAsRead} clearRead={clearRead} />
               <InboxList />
             </>
           )}

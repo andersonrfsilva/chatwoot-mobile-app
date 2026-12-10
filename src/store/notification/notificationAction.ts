@@ -68,6 +68,17 @@ export const notificationActions = {
     },
   ),
 
+  deleteAllRead: createAsyncThunk<void, void>(
+    'notifications/deleteAllRead',
+    async (_, { rejectWithValue }) => {
+      try {
+        await NotificationService.deleteAllRead();
+      } catch (error) {
+        return rejectWithValue(error);
+      }
+    },
+  ),
+
   markAllAsRead: createAsyncThunk<void, void>(
     'notifications/markAllAsRead',
     async (_, { rejectWithValue }) => {

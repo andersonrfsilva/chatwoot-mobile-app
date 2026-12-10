@@ -23,6 +23,9 @@ export const selectUnreadNotifications = createSelector(selectAllNotifications, 
   notifications.filter(notification => !notification.readAt),
 );
 
+export const selectClearReadPending = (state: RootState) => state.notifications.clearReadPending;
+export const selectNotificationsReloadToken = (state: RootState) => state.notifications.reloadToken;
+
 export const selectIsLoadingNotifications = createSelector(
   selectNotificationsState,
   state => state.uiFlags.isLoading,
@@ -54,6 +57,6 @@ export const getFilteredNotifications = createDraftSafeSelector(
       asc: (a, b) => a.createdAt - b.createdAt,
       desc: (a, b) => b.createdAt - a.createdAt,
     };
-    return notifications.sort(comparator[sortOrder]);
+    return [...notifications].sort(comparator[sortOrder]);
   },
 );

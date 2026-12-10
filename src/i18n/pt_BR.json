@@ -284,6 +284,9 @@
     "EMPTY_MORE_TEXT": "Quando você começar a receber notificações, elas aparecerão aqui.",
     "ALL_NOTIFICATION_LOADED": "Todas as notificações carregadas",
     "MARK_ALL": "Marcar todas como lidas",
+    "CLEAR_READ": "Limpar lidas",
+    "CLEAR_READ_CONFIRM_TITLE": "Limpar notificações lidas?",
+    "CLEAR_READ_CONFIRM_MESSAGE": "Todas as notificações lidas serão excluídas. As não lidas continuam.",
     "CANCEL": "Cancelar",
     "DELETE": "Excluir",
     "TYPES": {
@@ -312,7 +315,8 @@
       "DELETE": "Notificação excluída",
       "MARK_ALL_READ": "Todas as notificações foram marcadas como lidas",
       "DELETE_ALL": "Todas as notificações foram excluídas",
-      "DELETE_ALL_READ": "Todas as notificações lidas foram excluídas"
+      "DELETE_ALL_READ": "Todas as notificações lidas foram excluídas",
+      "DELETE_ALL_READ_FAILED": "Não foi possível excluir as notificações lidas"
     }
   },
   "AVAILABILITY": {

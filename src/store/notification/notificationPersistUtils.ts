@@ -12,6 +12,8 @@ export const repairPersistedNotifications = <
       generation: 0,
       versions: {},
       requests: {},
+      clearReadPending: false,
+      reloadToken: 0,
       fetchRequest: undefined,
       uiFlags: { ...state.notifications.uiFlags, isLoading: false },
     },

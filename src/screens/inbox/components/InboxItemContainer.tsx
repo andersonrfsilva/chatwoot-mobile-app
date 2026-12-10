@@ -97,17 +97,21 @@ export const InboxItemContainerComponent = (props: InboxItemContainerProps) => {
   );
 
   const markNotificationAsUnread = async () => {
-    await dispatch(notificationActions.markAsUnread(item.id));
-    showToast({
-      message: i18n.t('NOTIFICATION.ALERTS.MARK_AS_UNREAD'),
-    });
+    const result = await dispatch(notificationActions.markAsUnread(item.id));
+    if (notificationActions.markAsUnread.fulfilled.match(result)) {
+      showToast({
+        message: i18n.t('NOTIFICATION.ALERTS.MARK_AS_UNREAD'),
+      });
+    }
   };
 
   const onSwipeRightAction = async () => {
-    await dispatch(notificationActions.delete(item.id));
-    showToast({
-      message: i18n.t('NOTIFICATION.ALERTS.DELETE'),
-    });
+    const result = await dispatch(notificationActions.delete(item.id));
+    if (notificationActions.delete.fulfilled.match(result)) {
+      showToast({
+        message: i18n.t('NOTIFICATION.ALERTS.DELETE'),
+      });
+    }
   };
 
   const onSwipeLeftAction = () => {

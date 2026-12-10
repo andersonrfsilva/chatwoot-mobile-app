@@ -40,7 +40,7 @@ export const AllVariants: Story = {
     <ScrollView contentContainerStyle={tailwind.style('flex gap-4 pt-4')}>
       <Title title="Default State" />
       <HeaderContainer>
-        <InboxHeader markAllAsRead={() => {}} />
+        <InboxHeader markAllAsRead={() => {}} clearRead={() => {}} />
       </HeaderContainer>
     </ScrollView>
   ),
