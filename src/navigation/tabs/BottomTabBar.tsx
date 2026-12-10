@@ -13,6 +13,7 @@ import { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { RouteProp } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { selectCurrentState } from '@/store/conversation/conversationHeaderSlice';
+import { selectUnreadNotificationsCount } from '@/store/notification/notificationSelectors';
 
 import {
   ConversationIconFilled,
@@ -143,6 +144,24 @@ const TabBarBackground = (props: TabBarBackgroundProps) => {
   );
 };
 
+// Account-wide unread count from the store, not derived from the rows loaded in the list.
+export const InboxTabBadge = () => {
+  const tailwind = useTailwind();
+  const unreadCount = useAppSelector(selectUnreadNotificationsCount);
+  if (unreadCount <= 0) return null;
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={tailwind.style(
+        'absolute top-0 right-0 min-w-[16px] h-[16px] px-1 rounded-full items-center justify-center bg-ruby-800',
+      )}>
+      <Animated.Text style={tailwind.style('text-[10px] leading-[12px] font-medium text-white')}>
+        {unreadCount > 99 ? '99+' : String(unreadCount)}
+      </Animated.Text>
+    </Animated.View>
+  );
+};
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const TabItem = (props: any) => {
   const tailwind = useTailwind();
@@ -200,6 +219,7 @@ const TabItem = (props: any) => {
           route={route}
           compact={vertical ? sideIconSize : floating ? 26 : undefined}
         />
+        {route.name === 'Inbox' ? <InboxTabBadge /> : null}
       </Pressable>
     </Animated.View>
   );

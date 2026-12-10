@@ -281,6 +281,8 @@
     "HEADER_TITLE": "Notificações",
     "INBOX": "Caixa de Entrada",
     "EMPTY": "Ainda não há notificações.",
+    "FETCH_ERROR": "Não foi possível carregar as notificações.",
+    "RETRY": "Tentar novamente",
     "EMPTY_MORE_TEXT": "Quando você começar a receber notificações, elas aparecerão aqui.",
     "ALL_NOTIFICATION_LOADED": "Todas as notificações carregadas",
     "MARK_ALL": "Marcar todas como lidas",
