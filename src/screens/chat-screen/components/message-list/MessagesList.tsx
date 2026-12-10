@@ -1,5 +1,5 @@
 import { useTailwind } from '@/theme/useTailwind';
-import React, { useEffect, useRef } from 'react';
+import React, { useCallback, useLayoutEffect, useRef } from 'react';
 
 import Animated, {
   interpolate,
@@ -9,6 +9,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { useSlaPillVisibility } from '../../SlaPillVisibility';
 import { FlashList, FlashListRef } from '@shopify/flash-list';
 import { useAppKeyboardAnimation } from '@/utils';
@@ -23,6 +24,9 @@ export type FlashListRenderProps = {
 };
 
 const AnimatedFlashlist = Animated.createAnimatedComponent(FlashList<Message | { date: string }>);
+
+// Distance from the newest edge (offset 0 in the inverted list) still treated as "at the bottom".
+const NEAR_NEWEST_OFFSET = 120;
 
 type DateSectionProps = { item: { date: string } };
 
@@ -70,8 +74,18 @@ export const MessagesList = ({
   const { messageListRef } = useRefsContext();
   const slaPill = useSlaPillVisibility();
   const isPillShown = useSharedValue(1);
+  const isNearNewestShared = useSharedValue(true);
+  const isNearNewest = useRef(true);
+  const setNearNewest = useCallback((near: boolean) => {
+    isNearNewest.current = near;
+  }, []);
   const onScroll = useAnimatedScrollHandler({
     onScroll: event => {
+      const near = event.contentOffset.y < NEAR_NEWEST_OFFSET;
+      if (near !== isNearNewestShared.value) {
+        isNearNewestShared.value = near;
+        scheduleOnRN(setNearNewest, near);
+      }
       if (!slaPill) return;
       const shouldShow = event.contentOffset.y < 8 ? 1 : 0;
       if (shouldShow === isPillShown.value) return;
@@ -83,22 +97,28 @@ export const MessagesList = ({
     FlashListRef<Message | { date: string }>
   >;
 
-  // FlashList keeps position; scroll to sent.
+  // FlashList anchors the previous message when new items are prepended.
   const newest = messages[0];
   const newestId = newest && !('date' in newest) ? newest.id : null;
+  const isOwnOutgoing =
+    newestId !== null &&
+    newest &&
+    !('date' in newest) &&
+    newest.messageType === MESSAGE_TYPES.OUTGOING &&
+    (newest.sender?.id ?? newest.senderId) === currentUserId;
   const lastNewestId = useRef(newestId);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (newestId === lastNewestId.current) return;
     const isFirstLoad = lastNewestId.current === null;
     lastNewestId.current = newestId;
-    if (isFirstLoad || !newest || 'date' in newest) return;
-    const senderId = newest.sender?.id ?? newest.senderId;
-    if (newest.messageType !== MESSAGE_TYPES.OUTGOING || senderId !== currentUserId) return;
+    if (isFirstLoad || newestId === null) return;
+    // Search navigation pages newer history in at the bottom; following it would chain loads.
+    if (!isOwnOutgoing && (isSearchNavigation || !isNearNewest.current)) return;
     const frame = requestAnimationFrame(() => {
       typedMessageListRef.current?.scrollToOffset({ offset: 0, animated: true });
     });
     return () => cancelAnimationFrame(frame);
-  }, [newestId, newest, currentUserId, typedMessageListRef]);
+  }, [newestId, isOwnOutgoing, isSearchNavigation, typedMessageListRef]);
 
   const handleRender = ({ item, index }: { item: Message | { date: string }; index: number }) => {
     if ('date' in item) {
