@@ -200,18 +200,18 @@ const MessageWrapper = ({
     : shouldGroupWithPrevious && orientation === ORIENTATION.LEFT && (!compact || shouldShowAvatar);
   const isRight = orientation === ORIENTATION.RIGHT;
   const isCompactBubble = compact && !item.private && variant === MESSAGE_VARIANTS.AGENT;
-  // Outgoing on the left means another agent replied; tint it so it is not mistaken for the contact.
-  const isOtherAgent = !isRight && item.messageType === MESSAGE_TYPES.OUTGOING;
+  // Another agent's reply: same side as ours (compact mode), tinted to tell them apart.
+  const isOtherAgent = !isOwnMessage && item.messageType === MESSAGE_TYPES.OUTGOING;
   const compactBubbleClass = tailwind.isDark
-    ? isRight
-      ? 'bg-[#005C4B]'
-      : isOtherAgent
-        ? 'bg-[#2A6496]'
+    ? isOtherAgent
+      ? 'bg-[#2A6496]'
+      : isRight
+        ? 'bg-[#005C4B]'
         : 'bg-[#202C33]'
-    : isRight
-      ? 'bg-[#D9FDD3]'
-      : isOtherAgent
-        ? 'bg-[#DCEBFF]'
+    : isOtherAgent
+      ? 'bg-[#DCEBFF]'
+      : isRight
+        ? 'bg-[#D9FDD3]'
         : variantBaseMap[MESSAGE_VARIANTS.AGENT];
   const bubbleClass = isCompactBubble
     ? compactBubbleClass
@@ -551,6 +551,9 @@ export const MessageComponent = (props: MessageComponentProps) => {
       return ORIENTATION.LEFT;
     }
     if (isMyMessage()) {
+      return ORIENTATION.RIGHT;
+    }
+    if (compact && messageType === MESSAGE_TYPES.OUTGOING && sender && !isBotSender(sender.type)) {
       return ORIENTATION.RIGHT;
     }
     if (messageType === MESSAGE_TYPES.ACTIVITY) return ORIENTATION.CENTER;
