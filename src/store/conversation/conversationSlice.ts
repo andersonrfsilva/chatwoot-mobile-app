@@ -1,9 +1,14 @@
 import { createSlice, createEntityAdapter } from '@reduxjs/toolkit';
 import { Conversation } from '@/types/Conversation';
 import { conversationActions } from './conversationActions';
-import { findPendingMessageIndex } from '@/utils/conversationUtils';
+import {
+  isLocalAttempt,
+  keepLocalAttempts,
+  mergeMessages,
+  reconcileSnapshotMessages,
+} from '@/utils/conversationUtils';
 
-import { CONTENT_TYPES, MESSAGE_TYPES } from '@/constants';
+import { CONTENT_TYPES, MESSAGE_STATUS, MESSAGE_TYPES } from '@/constants';
 import { Message } from '@/types/Message';
 import { PendingMessage } from './conversationTypes';
 
@@ -114,6 +119,53 @@ const preserveLocalStatus = (
   };
 };
 
+// Delivery states a late creation acknowledgment must not downgrade back to "sent".
+const SETTLED_STATUSES = [MESSAGE_STATUS.DELIVERED, MESSAGE_STATUS.READ, MESSAGE_STATUS.FAILED];
+
+const resolveLiveMessage = (existing: Message, incoming: Message): Message | null => {
+  // A transport failure only applies to an attempt the server has not confirmed yet.
+  if (
+    incoming.status === MESSAGE_STATUS.FAILED &&
+    isLocalAttempt(incoming) &&
+    !isLocalAttempt(existing)
+  ) {
+    return null;
+  }
+  if (
+    incoming.status === MESSAGE_STATUS.SENT &&
+    existing.id === incoming.id &&
+    SETTLED_STATUSES.includes(existing.status as string)
+  ) {
+    return { ...incoming, status: existing.status };
+  }
+  return incoming;
+};
+
+// Fetched pages hold server state: an optimistic row gives way to its server copy, and a row that
+// is already held stays as it is unless it is a voice call whose status may have moved on.
+const resolveFetchedMessage = (existing: Message, incoming: Message): Message | null =>
+  existing.id !== incoming.id || incoming.contentType === CONTENT_TYPES.VOICE_CALL
+    ? incoming
+    : null;
+
+// Conversation-level state shared by realtime and recovery ingestion. A message older than the
+// newest one known is history: it must not reopen the reply window or move the timestamp back.
+const applyMessageActivity = (conversation: Conversation, message: PendingMessage | Message) => {
+  const isOlder =
+    typeof conversation.timestamp === 'number' && message.createdAt < conversation.timestamp;
+  if (!isOlder) {
+    if (message.messageType === MESSAGE_TYPES.INCOMING) conversation.canReply = true;
+    conversation.timestamp = message.createdAt;
+  }
+  const unreadCount = (message as Message).conversation?.unreadCount;
+  if (typeof unreadCount === 'number') conversation.unreadCount = unreadCount;
+};
+
+const upsertLiveMessage = (conversation: Conversation, message: PendingMessage | Message) => {
+  mergeMessages(conversation.messages, [message], resolveLiveMessage);
+  applyMessageActivity(conversation, message);
+};
+
 const conversationSlice = createSlice({
   name: 'conversation',
   initialState,
@@ -146,41 +198,28 @@ const conversationSlice = createSlice({
     },
     addOrUpdateMessage: (state, action) => {
       const message = action.payload as PendingMessage | Message;
-
       const { conversationId } = message;
       if (!conversationId) {
         return;
       }
 
-      const conversation = state.entities[conversationId];
-
       // If the conversation is not present in the store, we don't need to add the message
-      if (!conversation) {
-        return;
-      }
-      // If the message type is incoming, set the can reply to true
-      if (message.messageType === MESSAGE_TYPES.INCOMING) {
-        conversation.canReply = true;
-      }
-      // Check message is already present in the conversation
-      const pendingMessageIndex = findPendingMessageIndex(conversation, message);
-      if (pendingMessageIndex !== -1) {
-        conversation.messages[pendingMessageIndex] = message as Message;
-      }
-      // If the message is not present in the conversation, add it
-      else {
-        conversation.messages.push(message as Message);
-      }
-      conversation.timestamp = message.createdAt;
-      conversation.unreadCount = (message as Message).conversation?.unreadCount || 0;
-    },
-    updateConversationLastActivity: (state, action) => {
-      const { conversationId, lastActivityAt } = action.payload;
       const conversation = state.entities[conversationId];
       if (!conversation) {
         return;
       }
-      conversation.lastActivityAt = lastActivityAt;
+      upsertLiveMessage(conversation, message);
+    },
+    // A message created on the server: the same upsert plus the conversation's last activity.
+    messageCreated: (state, action) => {
+      const message = action.payload as Message;
+      const conversation = message.conversationId ? state.entities[message.conversationId] : null;
+      if (!conversation) {
+        return;
+      }
+      upsertLiveMessage(conversation, message);
+      const lastActivityAt = message.conversation?.lastActivityAt;
+      if (typeof lastActivityAt === 'number') conversation.lastActivityAt = lastActivityAt;
     },
   },
   extraReducers: builder => {
@@ -200,6 +239,15 @@ const conversationSlice = createSlice({
           conversationsToUpsert.map(conversation => {
             const existing = state.entities[conversation.id];
             const incoming = preserveLocalStatus(existing, conversation);
+            if (!action.meta.arg.recovery && existing) {
+              // Keep unsent and newer rows; a search window must not gain a detached latest row.
+              return {
+                ...incoming,
+                messages: state.isAllNewerMessagesFetched
+                  ? reconcileSnapshotMessages(existing.messages, incoming.messages, false)
+                  : existing.messages,
+              };
+            }
             return action.meta.arg.recovery && existing
               ? {
                   ...incoming,
@@ -243,9 +291,16 @@ const conversationSlice = createSlice({
           return;
         }
 
+        const existing = state.entities[conversation.id];
+        const incoming = preserveLocalStatus(existing, conversation);
         conversationAdapter.upsertOne(
           state,
-          preserveLocalStatus(state.entities[conversation.id], conversation),
+          existing
+            ? {
+                ...incoming,
+                messages: reconcileSnapshotMessages(existing.messages, incoming.messages, true),
+              }
+            : incoming,
         );
         state.isConversationFetching = false;
         state.isAllMessagesFetched = false;
@@ -261,16 +316,13 @@ const conversationSlice = createSlice({
       .addCase(conversationActions.recoverMessages.fulfilled, (state, { payload }) => {
         const conversation = state.entities[payload.conversationId];
         if (!conversation || !state.isAllNewerMessagesFetched) return;
-        payload.messages.forEach(message => {
-          const index = findPendingMessageIndex(conversation, message);
-          if (index === -1) conversation.messages.push(message);
-          else if (
-            conversation.messages[index].id !== message.id ||
-            message.contentType === CONTENT_TYPES.VOICE_CALL
-          )
-            conversation.messages[index] = message;
-        });
-        conversation.messages.sort((a, b) => b.createdAt - a.createdAt);
+        const { changed, inserted } = mergeMessages(
+          conversation.messages,
+          payload.messages,
+          resolveFetchedMessage,
+        );
+        if (changed) conversation.messages.sort((a, b) => b.createdAt - a.createdAt);
+        inserted.forEach(message => applyMessageActivity(conversation, message));
         conversation.meta = { ...conversation.meta, ...payload.meta };
       })
       .addCase(conversationActions.fetchPreviousMessages.pending, (state, action) => {
@@ -289,29 +341,21 @@ const conversationSlice = createSlice({
           // Search navigation: replace the list with the target + older window so
           // there is no gap with previously loaded messages. Newer messages are
           // fetched separately and paged in on scroll-down.
-          conversation.messages = [...messages].sort((a, b) => b.createdAt - a.createdAt);
+          // Unsent attempts are kept: they are the only retry copy and are not part of any window.
+          conversation.messages = [
+            ...messages,
+            ...keepLocalAttempts(conversation.messages, messages),
+          ].sort((a, b) => b.createdAt - a.createdAt);
           state.isAllMessagesFetched = messages.length < 20;
           state.isAllNewerMessagesFetched = false;
         } else if (afterId != null) {
           // Load newer: merge, dedupe, sort newest-first.
-          const existingIds = new Set(conversation.messages.map(m => m.id));
-          const newMessages = messages.filter(m => !existingIds.has(m.id));
-          conversation.messages.push(...newMessages);
-          conversation.messages.sort((a, b) => b.createdAt - a.createdAt);
+          const { changed } = mergeMessages(conversation.messages, messages, resolveFetchedMessage);
+          if (changed) conversation.messages.sort((a, b) => b.createdAt - a.createdAt);
           state.isAllNewerMessagesFetched = messages.length < 20;
         } else {
           // Fetched calls can carry newer statuses.
-          const heldIndex = new Map(conversation.messages.map((m, index) => [m.id, index]));
-          const unseen: Message[] = [];
-          messages.forEach(message => {
-            const index = heldIndex.get(message.id);
-            if (index === undefined) {
-              unseen.push(message);
-            } else if (message.contentType === CONTENT_TYPES.VOICE_CALL) {
-              conversation.messages[index] = message;
-            }
-          });
-          conversation.messages.unshift(...unseen);
+          mergeMessages(conversation.messages, messages, resolveFetchedMessage, true);
           state.isAllMessagesFetched = messages.length < 20 || false;
           // A first load (no beforeId) lands on the latest messages.
           if (beforeId == null) {
@@ -418,8 +462,8 @@ const conversationSlice = createSlice({
 export const {
   clearAllConversations,
   updateConversation,
-  updateConversationLastActivity,
   addOrUpdateMessage,
+  messageCreated,
   addConversation,
 } = conversationSlice.actions;
 

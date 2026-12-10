@@ -70,12 +70,148 @@ export const getUnreadMessages = (messages: Message[], agentLastSeenAt: number):
   return messages.filter(message => message.createdAt * 1000 > agentLastSeenAt * 1000);
 };
 
+type StoredMessage = PendingMessage | Message;
+
+// A message that only exists in the app: its id is the client-generated echo id, not a server id.
+export const isLocalAttempt = (message: StoredMessage) => typeof message.id === 'string';
+
+// Matches a message by server id or echo id, whichever side carries which, so an optimistic row
+// and its server copy are recognised as the same message in both directions.
 export const findPendingMessageIndex = (
   conversation: Conversation,
   message: PendingMessage | Message,
 ) => {
-  const { echoId: tempMessageId } = message;
-  return conversation.messages.findIndex(m => m.id === message.id || m.id === tempMessageId);
+  const { echoId } = message;
+  return conversation.messages.findIndex(
+    m => m.id === message.id || m.id === echoId || (echoId != null && m.echoId === echoId),
+  );
+};
+
+/**
+ * Upserts `incoming` into `held` in place using one index over the held messages, so a batch of k
+ * messages costs O(n + k). Each incoming message is matched on server id, echo id or stored echo id.
+ * When several held rows match, the earliest is kept and the rest are collapsed into it.
+ * `resolve` returns the message to store over an existing match, or null to keep the existing one.
+ * Inserted messages are appended, or moved in front of the held ones when `prepend` is set.
+ */
+export const mergeMessages = (
+  held: Message[],
+  incoming: StoredMessage[],
+  resolve: (existing: Message, incoming: Message) => Message | null,
+  prepend = false,
+) => {
+  const byId = new Map<unknown, number>();
+  const byEcho = new Map<unknown, number>();
+  const removed = new Set<number>();
+  const index = (message: StoredMessage, at: number) => {
+    byId.set(message.id, at);
+    if (message.echoId != null) byEcho.set(message.echoId, at);
+  };
+  held.forEach((message, at) => {
+    if (!byId.has(message.id)) byId.set(message.id, at);
+    if (message.echoId != null && !byEcho.has(message.echoId)) byEcho.set(message.echoId, at);
+  });
+  const heldLength = held.length;
+  const inserted: Message[] = [];
+  let changed = false;
+
+  incoming.forEach(raw => {
+    const message = raw as Message;
+    const matches = new Set<number>();
+    const consider = (map: Map<unknown, number>, key: unknown) => {
+      const at = key == null ? undefined : map.get(key);
+      if (at !== undefined && !removed.has(at)) matches.add(at);
+    };
+    consider(byId, message.id);
+    consider(byId, message.echoId);
+    consider(byEcho, message.echoId);
+
+    if (matches.size === 0) {
+      held.push(message);
+      index(message, held.length - 1);
+      inserted.push(message);
+      changed = true;
+      return;
+    }
+    const [first, ...duplicates] = [...matches].sort((a, b) => a - b);
+    duplicates.forEach(at => {
+      removed.add(at);
+      index(held[at], first);
+    });
+    const next = resolve(held[first], message);
+    if (next) {
+      held[first] = next;
+      index(next, first);
+      changed = true;
+    }
+    if (duplicates.length) changed = true;
+  });
+
+  if (removed.size) {
+    let removedFromHeld = 0;
+    [...removed]
+      .sort((a, b) => b - a)
+      .forEach(at => {
+        held.splice(at, 1);
+        if (at < heldLength) removedFromHeld += 1;
+      });
+    if (prepend && inserted.length) {
+      held.unshift(...held.splice(heldLength - removedFromHeld));
+    }
+  } else if (prepend && inserted.length) {
+    held.unshift(...held.splice(heldLength));
+  }
+  return { changed, inserted };
+};
+
+const messageKeys = (messages: StoredMessage[]) => {
+  const keys = new Set<unknown>();
+  messages.forEach(({ id, echoId }) => {
+    keys.add(id);
+    if (echoId != null) keys.add(echoId);
+  });
+  return keys;
+};
+
+const isCoveredBy = (keys: Set<unknown>, message: StoredMessage) =>
+  keys.has(message.id) || (message.echoId != null && keys.has(message.echoId));
+
+// Unsent rows are the agent's only retry copy, so they outlive any replacement of the loaded window.
+export const keepLocalAttempts = (held: Message[], incoming: Message[]): Message[] => {
+  const keys = messageKeys(incoming);
+  return held.filter(message => isLocalAttempt(message) && !isCoveredBy(keys, message));
+};
+
+/**
+ * Message list for a conversation after a snapshot (list item or detail) arrives.
+ * A snapshot without messages leaves the held ones alone. A window snapshot replaces the loaded
+ * history but keeps unsent attempts and anything newer than the snapshot, which arrived live after
+ * the request started. Otherwise the snapshot is upserted into the held messages.
+ */
+export const reconcileSnapshotMessages = (
+  held: Message[],
+  incoming: Message[] | undefined,
+  replaceWindow: boolean,
+): Message[] => {
+  if (!incoming?.length) return held;
+  if (!replaceWindow) {
+    const merged = held.slice();
+    mergeMessages(merged, incoming, (_existing, next) => next);
+    return merged;
+  }
+  const keys = messageKeys(incoming);
+  const newestCreatedAt = Math.max(...incoming.map(message => message.createdAt));
+  const newestId = Math.max(
+    ...incoming.map(message => (typeof message.id === 'number' ? message.id : -Infinity)),
+  );
+  const kept = held.filter(
+    message =>
+      !isCoveredBy(keys, message) &&
+      (isLocalAttempt(message) ||
+        message.createdAt > newestCreatedAt ||
+        (typeof message.id === 'number' && message.id > newestId)),
+  );
+  return [...incoming, ...kept];
 };
 
 export type SectionGroupMessages = {

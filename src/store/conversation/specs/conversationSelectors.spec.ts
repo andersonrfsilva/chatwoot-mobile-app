@@ -3,6 +3,7 @@ import { MESSAGE_TYPES } from '@/constants';
 import type { Conversation, Message } from '@/types';
 import {
   getFilteredConversations,
+  getMessagesByConversationId,
   getLastEmailInSelectedChat,
   selectAllConversations,
 } from '../conversationSelectors';
@@ -113,5 +114,78 @@ describe('getLastEmailInSelectedChat', () => {
     } as Partial<Message>);
 
     expect(getLastEmailInSelectedChat(stateWithMessages([activity]), params)).toBeUndefined();
+  });
+});
+
+describe('getLastEmailInSelectedChat ordering', () => {
+  const email = (id: number, createdAt: number) =>
+    buildMessage({
+      id,
+      createdAt,
+      messageType: MESSAGE_TYPES.INCOMING,
+      contentAttributes: { email: { subject: 's', from: ['a@example.test'] } },
+    } as Partial<Message>);
+  const params = { conversationId: conversation.id };
+
+  it('picks the newest email whatever the stored order', () => {
+    const state = stateWithMessages([email(3, 30), email(2, 20), email(1, 10)]);
+
+    expect(getLastEmailInSelectedChat(state, params)?.id).toBe(3);
+  });
+
+  it('breaks a timestamp tie by the higher id', () => {
+    expect(
+      getLastEmailInSelectedChat(stateWithMessages([email(8, 30), email(7, 30)]), params)?.id,
+    ).toBe(8);
+    expect(
+      getLastEmailInSelectedChat(stateWithMessages([email(7, 30), email(8, 30)]), params)?.id,
+    ).toBe(8);
+  });
+});
+
+describe('getMessagesByConversationId', () => {
+  const params = { conversationId: conversation.id };
+
+  it('orders newest first and keeps the first copy of a duplicate id', () => {
+    const messages = [
+      buildMessage({ id: 1, createdAt: 10 }),
+      buildMessage({ id: 2, createdAt: 20 }),
+      buildMessage({ id: 1, createdAt: 10, content: 'copy' }),
+    ];
+    const result = getMessagesByConversationId(stateWithMessages(messages), params);
+
+    expect(result.map(m => m.id)).toEqual([2, 1]);
+    expect(result[1].content).toBe('copy');
+  });
+
+  it('returns the same array when only conversation metadata changes', () => {
+    const messages = [
+      buildMessage({ id: 1, createdAt: 10 }),
+      buildMessage({ id: 2, createdAt: 20 }),
+    ];
+    const first = stateWithMessages(messages);
+    const second = {
+      conversations: {
+        ids: first.conversations.ids,
+        entities: {
+          [conversation.id]: {
+            ...first.conversations.entities[conversation.id],
+            lastActivityAt: 99,
+          },
+        },
+      },
+    } as unknown as RootState;
+
+    expect(getMessagesByConversationId(second, params)).toBe(
+      getMessagesByConversationId(first, params),
+    );
+  });
+
+  it('handles a large history quickly', () => {
+    const messages = Array.from({ length: 20000 }, (_, i) => buildMessage({ id: i, createdAt: i }));
+    const started = Date.now();
+    getMessagesByConversationId(stateWithMessages(messages), params);
+
+    expect(Date.now() - started).toBeLessThan(1000);
   });
 });

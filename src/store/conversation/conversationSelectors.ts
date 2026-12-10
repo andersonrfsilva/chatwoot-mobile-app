@@ -4,7 +4,7 @@ import { conversationAdapter } from './conversationSlice';
 import { FilterState } from '@/store/conversation/conversationFilterSlice';
 import { CONVERSATION_PRIORITY_ORDER } from '@/constants';
 import { shouldApplyFilters } from '@/utils/conversationUtils';
-import type { Conversation } from '@/types';
+import type { Conversation, Message } from '@/types';
 import { MESSAGE_TYPES } from '@/constants';
 
 export const selectConversationsState = (state: RootState) => state.conversations;
@@ -50,6 +50,16 @@ export const selectIsLoadingMessages = createSelector(
   state => state.isLoadingMessages,
 );
 
+// Newest by timestamp. On a tie the higher server id wins; with no comparable ids the
+// message stored later wins, matching the previous behaviour for same-second messages.
+const isNewerMessage = (candidate: Message, current: Message) => {
+  if (candidate.createdAt !== current.createdAt) return candidate.createdAt > current.createdAt;
+  if (typeof candidate.id === 'number' && typeof current.id === 'number') {
+    return candidate.id >= current.id;
+  }
+  return true;
+};
+
 export const getFilteredConversations = createDraftSafeSelector(
   [
     selectAllConversations,
@@ -86,52 +96,44 @@ export const getFilteredConversations = createDraftSafeSelector(
       sortType = 'latest';
     }
 
-    // Ids can outlive their record, so entries without one are dropped before
-    // sorting. The copy keeps the sort off the memoized input array.
-    const sortedConversations = [...conversations]
-      .filter(Boolean)
+    // Ids can outlive their record, so entries without one are dropped. Filtering comes first so
+    // the sort only pays for the rows that stay visible; the filter result is a fresh array, so the
+    // sort stays off the memoized input array.
+    const matches = (conversation: Conversation) => {
+      if (!shouldApplyFilters(conversation, filters)) return false;
+      if (assigneeType === 'me') return conversation.meta?.assignee?.id === userId;
+      if (assigneeType === 'unassigned') return !conversation.meta?.assignee;
+      return true;
+    };
+
+    return conversations
+      .filter(conversation => Boolean(conversation) && matches(conversation))
       .sort(comparator[sortType as keyof SortComparator]);
-
-    if (assigneeType === 'me') {
-      return sortedConversations.filter(conversation => {
-        const assignee = conversation.meta?.assignee;
-
-        const shouldFilter = shouldApplyFilters(conversation, filters);
-        const isAssignedToMe = assignee && assignee.id === userId;
-        const isChatMine = isAssignedToMe && shouldFilter;
-        return isChatMine;
-      });
-    }
-    if (assigneeType === 'unassigned') {
-      return sortedConversations.filter(conversation => {
-        const isUnAssigned = !conversation.meta?.assignee;
-        const shouldFilter = shouldApplyFilters(conversation, filters);
-        return isUnAssigned && shouldFilter;
-      });
-    }
-
-    return sortedConversations.filter(conversation => {
-      const shouldFilter = shouldApplyFilters(conversation, filters);
-      return shouldFilter;
-    });
   },
 );
+
+const NO_MESSAGES: Message[] = [];
 
 export const getMessagesByConversationId = createDraftSafeSelector(
   [
     (state: RootState, params: { conversationId: number }) =>
-      selectConversationById(state, params.conversationId),
+      selectConversationById(state, params.conversationId)?.messages,
   ],
-  conversation => {
-    if (!conversation) {
-      return [];
+  messages => {
+    if (!messages) {
+      return NO_MESSAGES;
     }
-    // Memoize the sorted and filtered messages using createSelector
-    return conversation.messages
+    // Newest first, and the first copy of an id wins.
+    const seen = new Set<Message['id']>();
+    return messages
       .slice()
       .sort((a, b) => a.createdAt - b.createdAt)
       .reverse()
-      .filter((message, index, self) => index === self.findIndex(m => m.id === message.id));
+      .filter(message => {
+        if (seen.has(message.id)) return false;
+        seen.add(message.id);
+        return true;
+      });
   },
 );
 
@@ -144,11 +146,13 @@ export const getLastEmailInSelectedChat = createDraftSafeSelector(
     if (!conversation) {
       return undefined;
     }
-    const lastEmail = [...conversation.messages].reverse().find(message => {
+    let lastEmail: Message | undefined;
+    conversation.messages.forEach(message => {
       const { contentAttributes, messageType } = message;
       const isIncomingOrOutgoing =
         messageType === MESSAGE_TYPES.OUTGOING || messageType === MESSAGE_TYPES.INCOMING;
-      return Boolean(contentAttributes?.email?.from) && isIncomingOrOutgoing;
+      if (!Boolean(contentAttributes?.email?.from) || !isIncomingOrOutgoing) return;
+      if (!lastEmail || isNewerMessage(message, lastEmail)) lastEmail = message;
     });
     return lastEmail;
   },
