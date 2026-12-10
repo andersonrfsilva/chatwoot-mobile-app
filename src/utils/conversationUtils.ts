@@ -1,9 +1,15 @@
 import type { Conversation } from '@/types';
 import type { Message } from '@/types';
 import { groupBy } from 'lodash';
+import { nanoid } from '@reduxjs/toolkit';
 
 import type { FilterState } from '@/store/conversation/conversationFilterSlice';
-import { PendingMessage } from '@/store/conversation/conversationTypes';
+import type {
+  MessagePageKind,
+  MessageWindow,
+  MessagesPayload,
+  PendingMessage,
+} from '@/store/conversation/conversationTypes';
 import { formatDate } from '@/utils/dateTimeUtils';
 
 const filterByStatus = (chatStatus: string, filterStatus: string) =>
@@ -256,4 +262,58 @@ export const extractConversationIdFromUrl = ({ url }: { url: string }) => {
   } catch (error) {
     return null;
   }
+};
+
+// The server returns up to this many rows for an ordinary history page.
+export const MESSAGE_PAGE_SIZE = 20;
+
+// Identifies this app run; persisted requests from an earlier run are not in flight any more.
+const BOOT_ID = nanoid();
+
+export const EMPTY_MESSAGE_WINDOW: MessageWindow = {
+  id: 0,
+  olderExhausted: false,
+  newerExhausted: true,
+  olderCursor: null,
+  newerCursor: null,
+  requests: {},
+};
+
+export const createMessageRequest = (kind: MessagePageKind, windowId: number) => ({
+  kind,
+  windowId,
+  boot: BOOT_ID,
+});
+
+export const getPageKind = (arg: MessagesPayload): MessagePageKind => {
+  if (arg.resetMessages) return 'reset';
+  return arg.direction === 'newer' || arg.afterId != null ? 'newer' : 'older';
+};
+
+// The first load of a chat: no cursor at all, so it lands on the latest messages.
+export const isInitialPage = (arg: MessagesPayload) =>
+  getPageKind(arg) === 'older' && arg.direction == null && arg.beforeId == null;
+
+export const hasLiveRequest = (window: MessageWindow | undefined, kind: MessagePageKind) =>
+  !!window &&
+  Object.values(window.requests).some(
+    request => request.kind === kind && request.windowId === window.id && request.boot === BOOT_ID,
+  );
+
+export const hasAnyLiveRequest = (window: MessageWindow | undefined) =>
+  !!window &&
+  Object.values(window.requests).some(
+    request => request.windowId === window.id && request.boot === BOOT_ID,
+  );
+
+// Lowest and highest server ids of a fetched page. Unsent rows carry client ids and never count.
+export const getPageEdges = (messages: Message[]) => {
+  let oldest: number | null = null;
+  let newest: number | null = null;
+  messages.forEach(({ id }) => {
+    if (typeof id !== 'number') return;
+    if (oldest === null || id < oldest) oldest = id;
+    if (newest === null || id > newest) newest = id;
+  });
+  return { oldest, newest };
 };

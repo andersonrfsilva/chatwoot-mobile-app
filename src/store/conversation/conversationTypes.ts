@@ -92,12 +92,34 @@ export interface MessagesPayload {
   // Replace the stored messages with this response (search navigation) instead
   // of merging, so the target's window has no gap with previously loaded messages.
   resetMessages?: boolean;
+  // Ordinary history paging whose cursor is resolved from the conversation's message window when
+  // the request starts, so it never depends on what the list happens to display.
+  direction?: 'older' | 'newer';
+}
+
+// Which part of a conversation's message window a request loads.
+export type MessagePageKind = 'older' | 'newer' | 'reset';
+
+// Pagination state of one conversation's loaded history. `id` changes when a search jump replaces
+// the window, which makes every request started before it stale.
+export interface MessageWindow {
+  id: number;
+  olderExhausted: boolean;
+  newerExhausted: boolean;
+  // Edges of the server pages fetched so far; live and optimistic rows never move them.
+  olderCursor: number | null;
+  newerCursor: number | null;
+  // In-flight page requests by thunk request id. `boot` tells apart requests of a previous app
+  // run, whose state was persisted but whose promises are gone.
+  requests: Record<string, { kind: MessagePageKind; windowId: number; boot: string }>;
 }
 
 export interface MessagesResponse {
   meta: ConversationMeta;
   messages: Message[];
   conversationId: number;
+  // Window the recovery started in; set by recoverMessages only.
+  windowId?: number;
 }
 
 export interface AttachmentFile {

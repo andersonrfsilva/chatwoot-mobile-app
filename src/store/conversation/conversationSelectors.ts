@@ -3,7 +3,11 @@ import type { RootState } from '@/store';
 import { conversationAdapter } from './conversationSlice';
 import { FilterState } from '@/store/conversation/conversationFilterSlice';
 import { CONVERSATION_PRIORITY_ORDER } from '@/constants';
-import { shouldApplyFilters } from '@/utils/conversationUtils';
+import {
+  EMPTY_MESSAGE_WINDOW,
+  hasAnyLiveRequest,
+  shouldApplyFilters,
+} from '@/utils/conversationUtils';
 import type { Conversation, Message } from '@/types';
 import { MESSAGE_TYPES } from '@/constants';
 
@@ -35,20 +39,19 @@ export const selectIsAllConversationsFetched = createSelector(
   state => state.isAllConversationsFetched,
 );
 
-export const selectIsAllMessagesFetched = createSelector(
-  selectConversationsState,
-  state => state.isAllMessagesFetched,
-);
+export const selectMessageWindow = (state: RootState, conversationId: number) =>
+  state.conversations.windows[conversationId] ?? EMPTY_MESSAGE_WINDOW;
 
-export const selectIsAllNewerMessagesFetched = createSelector(
-  selectConversationsState,
-  state => state.isAllNewerMessagesFetched,
-);
+export const selectIsAllMessagesFetched = (state: RootState, conversationId: number) =>
+  selectMessageWindow(state, conversationId).olderExhausted;
 
-export const selectIsLoadingMessages = createSelector(
-  selectConversationsState,
-  state => state.isLoadingMessages,
-);
+// Whether all messages newer than the loaded set are fetched. False only after a search jump,
+// which loads a window that may sit before the latest messages.
+export const selectIsAllNewerMessagesFetched = (state: RootState, conversationId: number) =>
+  selectMessageWindow(state, conversationId).newerExhausted;
+
+export const selectIsLoadingMessages = (state: RootState, conversationId: number) =>
+  hasAnyLiveRequest(state.conversations.windows[conversationId]);
 
 // Newest by timestamp. On a tie the higher server id wins; with no comparable ids the
 // message stored later wins, matching the previous behaviour for same-second messages.
