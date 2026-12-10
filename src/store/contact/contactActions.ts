@@ -2,6 +2,7 @@ import { createAsyncThunk } from '@reduxjs/toolkit';
 import { ContactService } from './contactService';
 
 import { ContactLabelsPayload } from './contactTypes';
+import { updateContact } from './contactSlice';
 
 export const contactActions = {
   getContactLabels: createAsyncThunk<
@@ -20,4 +21,16 @@ export const contactActions = {
       return rejectWithValue(message);
     }
   }),
+  // Re-reads a contact so attributes changed server-side show up; the contact reducers
+  // propagate it to the conversations that embed it.
+  refreshContact: createAsyncThunk<void, number>(
+    'contact/refreshContact',
+    async (contactId, { dispatch }) => {
+      try {
+        dispatch(updateContact(await ContactService.getContact(contactId)));
+      } catch {
+        // Best effort: the cached roster stays in use.
+      }
+    },
+  ),
 };

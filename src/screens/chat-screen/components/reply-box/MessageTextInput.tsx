@@ -37,6 +37,9 @@ import { createTypingIndicator } from '@chatwoot/utils';
 import { conversationActions } from '@/store/conversation/conversationActions';
 import { MentionUser } from './MentionUser';
 import { Agent } from '@/types';
+import { GroupParticipantSuggestions } from './GroupParticipantSuggestions';
+import { useGroupParticipants } from '../message-item/useMessageConversationInfo';
+import { selectConversationById } from '@/store/conversation/conversationSelectors';
 
 type MessageTextInputProps = {
   maxLength: number;
@@ -112,6 +115,10 @@ export const MessageTextInput = ({
 
   const isPrivateMessage = useAppSelector(selectIsPrivateMessage);
   const quoteMessage = useAppSelector(selectQuoteMessage);
+  const groupParticipants = useGroupParticipants(conversationId);
+  const groupContactId = useAppSelector(
+    state => selectConversationById(state, conversationId)?.meta?.sender?.id,
+  );
 
   const dispatchTypingStatus = useCallback(
     (status: 'on' | 'off') => {
@@ -203,8 +210,18 @@ export const MessageTextInput = ({
     suggestions =>
     // eslint-disable-next-line react/display-name
     ({ keyword, onSuggestionPress }) => {
-      if (keyword == null || !isPrivateMessage) {
+      if (keyword == null) {
         return null;
+      }
+      if (!isPrivateMessage) {
+        return groupParticipants.length ? (
+          <GroupParticipantSuggestions
+            keyword={keyword}
+            onSuggestionPress={onSuggestionPress}
+            participants={groupParticipants}
+            contactId={groupContactId}
+          />
+        ) : null;
       }
       const filteredSuggestions = suggestions.filter(one =>
         one.name?.toLocaleLowerCase().includes(keyword.toLocaleLowerCase()),

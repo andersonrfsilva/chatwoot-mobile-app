@@ -67,6 +67,7 @@ import { QuoteReply } from './QuoteReply';
 import { ReplyWarning } from './ReplyWarning';
 import { CannedResponses } from './CannedResponses';
 import { AttachedMedia } from '../message-components/AttachedMedia';
+import { serializeParticipantMentions } from '../message-item/groupParticipants';
 import { CommandOptionsMenu } from '../message-components/CommandOptionsMenu';
 import { AttachmentFile, SendMessagePayload } from '@/store/conversation/conversationTypes';
 import { TypingIndicator } from './TypingIndicator';
@@ -398,7 +399,8 @@ const BottomSheetContent = () => {
   };
 
   const getMessagePayload = (message: string, audioFile: AttachmentFile | null) => {
-    let updatedMessage = message;
+    // Public reply: `@[Name](phone)` from the group picker goes out as `@phone` (gowa mention).
+    let updatedMessage = isPrivate ? message : serializeParticipantMentions(message);
     if (isPrivate) {
       const regex = /@\[([\w\s]+)\]\((\d+)\)/g;
       updatedMessage = message.replace(

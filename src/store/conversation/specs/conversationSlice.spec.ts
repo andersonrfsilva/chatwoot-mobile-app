@@ -7,6 +7,9 @@ import conversationReducer, {
 import type { Message } from '@/types/Message';
 import { conversation } from './conversationMockData';
 import { conversationActions } from '../conversationActions';
+import { updateContact } from '../../contact/contactSlice';
+import type { Contact } from '@/types/Contact';
+import { readGroupParticipants } from '@/screens/chat-screen/components/message-item/groupParticipants';
 
 describe('conversation reducer', () => {
   it('ignores outdated conversation updates', () => {
@@ -608,5 +611,29 @@ describe('snapshots keep local and newer messages', () => {
     expect(state.entities[conversation.id]?.messages.map(m => m.id).sort()).toEqual(
       [1, 2, 3, 'echo-9'].sort(),
     );
+  });
+});
+
+describe('contact updates and embedded group roster', () => {
+  it('propagates a contact update to the conversation sender the picker reads', () => {
+    const group = {
+      ...conversation,
+      meta: {
+        ...conversation.meta,
+        sender: { ...conversation.meta.sender, id: 77, customAttributes: {} },
+      },
+    };
+    let state = conversationReducer(undefined, addConversation(group));
+    state = conversationReducer(
+      state,
+      updateContact({
+        id: 77,
+        customAttributes: { gowaGroupParticipants: [{ phone: '5511999990000', name: 'Ana' }] },
+      } as unknown as Contact),
+    );
+    expect(readGroupParticipants(state.entities[group.id]?.meta.sender.customAttributes)).toEqual([
+      { phone: '5511999990000', name: 'Ana' },
+    ]);
+    expect(state.entities[group.id]?.meta.sender.name).toBe(group.meta.sender.name);
   });
 });

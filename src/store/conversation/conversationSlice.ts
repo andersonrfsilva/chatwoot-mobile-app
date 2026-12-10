@@ -1,6 +1,7 @@
 import { createSlice, createEntityAdapter } from '@reduxjs/toolkit';
 import { Conversation } from '@/types/Conversation';
 import { conversationActions } from './conversationActions';
+import { updateContact } from '../contact/contactSlice';
 import {
   EMPTY_MESSAGE_WINDOW,
   MESSAGE_PAGE_SIZE,
@@ -16,6 +17,7 @@ import {
 
 import { CONTENT_TYPES, MESSAGE_STATUS, MESSAGE_TYPES } from '@/constants';
 import { Message } from '@/types/Message';
+import type { Contact } from '@/types/Contact';
 import type { MessageWindow, PendingMessage } from './conversationTypes';
 
 export interface ConversationState {
@@ -234,6 +236,18 @@ const conversationSlice = createSlice({
   },
   extraReducers: builder => {
     builder
+      // `contact.updated` (ActionCable) and contact refreshes: keep the contact embedded in
+      // each conversation current, e.g. the WhatsApp group roster in its custom attributes.
+      .addCase(updateContact, (state, action) => {
+        const contact = action.payload as Contact | undefined;
+        if (!contact?.id) return;
+        for (const conversation of Object.values(state.entities)) {
+          const sender = conversation?.meta?.sender;
+          if (sender?.id === contact.id) {
+            conversation.meta.sender = { ...sender, ...contact };
+          }
+        }
+      })
       .addCase(conversationActions.fetchConversations.pending, state => {
         state.error = null;
         state.isLoadingConversations = true;

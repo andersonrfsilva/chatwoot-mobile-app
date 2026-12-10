@@ -46,12 +46,13 @@ import { Avatar } from '@/components-next';
 import { useTargetMessageAnimation } from './useTargetMessageAnimation';
 import { useMessageEntrance } from './useMessageEntrance';
 import { BubbleTail } from './BubbleTail';
-import { useMessageConversationInfo } from './useMessageConversationInfo';
+import { useGroupParticipants, useMessageConversationInfo } from './useMessageConversationInfo';
 import { deleteMessageWithFeedback, isPersistedMessage } from './messageActions';
 import { canForwardMessage } from './forwardMessage';
 import { useNavigation } from '@react-navigation/native';
 import { CaptainAvatar } from './CaptainAvatar';
 import { senderNameColor, splitGroupSender } from './groupSender';
+import { replacePhoneMentions } from './groupParticipants';
 import { usePaneRightInset } from '@/navigation/split/usePaneRightInset';
 import { useIsInDetailPane } from '@/navigation/split/SplitViewContext';
 
@@ -408,12 +409,19 @@ export const MessageComponent = (props: MessageComponentProps) => {
   const hapticSelection = useHaptic();
   const compact = useAppSelector(selectCompactChat);
   const { channel, inboxId, canReply, isGroup } = useMessageConversationInfo(conversationId);
+  const groupParticipants = useGroupParticipants(conversationId);
   // WhatsApp group: show the participant (content prefix) as the sender, like WhatsApp does.
   const groupSender =
     compact && isGroup && messageType === MESSAGE_TYPES.INCOMING && !item.private
       ? splitGroupSender(item)
       : null;
-  const bubbleItem = groupSender ? { ...item, content: groupSender.body } : item;
+  const bubbleContent = groupSender ? groupSender.body : item.content;
+  const mentionedContent =
+    isGroup && !item.private
+      ? replacePhoneMentions(bubbleContent, groupParticipants)
+      : bubbleContent;
+  const bubbleItem =
+    mentionedContent === item.content ? item : { ...item, content: mentionedContent };
   const inbox = useAppSelector(state => (inboxId ? selectInboxById(state, inboxId) : undefined));
 
   const variant = () => {
