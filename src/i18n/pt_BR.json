@@ -161,6 +161,7 @@
     "COPY_MESSAGE": "Mensagem copiada para área de transferência",
     "STORY_NOT_AVAILABLE": "Esta história não está mais disponível",
     "DELETE_MESSAGE_SUCCESS": "Mensagem excluída com sucesso",
+    "DELETE_MESSAGE_ERROR": "Falha ao excluir a mensagem",
     "NO_CONTENT": "Nenhum conteúdo disponível",
     "ASSIGN_CHANGE": "Responsável da conversa alterado",
     "TEAM_CHANGE": "Time alterado",

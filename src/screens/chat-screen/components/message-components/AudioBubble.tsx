@@ -1,5 +1,5 @@
 import { useTailwind } from '@/theme/useTailwind';
-import React, { useEffect, useMemo, useState, useCallback } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { Platform, Pressable, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, useSharedValue } from 'react-native-reanimated';
 import Svg, { Path, Rect } from 'react-native-svg';
@@ -141,11 +141,15 @@ export const AudioBubblePlayer = React.memo((props: AudioPlayerProps) => {
       setAudioPlaying(!isAudioPlaying);
     } else {
       setIsSoundLoading(true);
-      startPlayer(convertedAudioSrc, audioPlayBackStatus).then(() => {
-        setIsSoundLoading(false);
-        setAudioPlaying(true);
-        dispatch(setCurrentPlayingAudioSrc(convertedAudioSrc));
-      });
+      startPlayer(convertedAudioSrc, audioPlayBackStatus)
+        .then(started => {
+          // False: a newer start or a stop superseded this one; it owns the state now.
+          if (!started) return;
+          setAudioPlaying(true);
+          dispatch(setCurrentPlayingAudioSrc(convertedAudioSrc));
+        })
+        .catch(() => {})
+        .finally(() => setIsSoundLoading(false));
     }
   }, [convertedAudioSrc, currentPlayingAudioSrc, isAudioPlaying, dispatch, audioPlayBackStatus]);
 
@@ -171,14 +175,16 @@ export const AudioBubblePlayer = React.memo((props: AudioPlayerProps) => {
     }
   }, [currentPlayingAudioSrc, audioSrc, currentPosition, totalDuration]);
 
+  // Unmount stops playback only if this row owns it.
+  const playBackStatusRef = useRef(audioPlayBackStatus);
+  playBackStatusRef.current = audioPlayBackStatus;
   useEffect(() => {
     return () => {
-      stopPlayer()
-        .then()
-        .finally(() => {
-          setAudioPlaying(false);
-          dispatch(setCurrentPlayingAudioSrc(''));
-        });
+      stopPlayer(playBackStatusRef.current)
+        .then(stopped => {
+          if (stopped) dispatch(setCurrentPlayingAudioSrc(''));
+        })
+        .catch(() => {});
     };
   }, [dispatch]);
 

@@ -1,5 +1,5 @@
 import { useTailwind } from '@/theme/useTailwind';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Alert, PermissionsAndroid, Platform, Pressable } from 'react-native';
 import AudioRecorderPlayer, {
   RecordBackType,
@@ -25,6 +25,15 @@ import type { AttachmentFile } from '@/store/conversation/conversationTypes';
 import { usePaneRightInset } from '@/navigation/split/usePaneRightInset';
 
 const ARPlayer = new AudioRecorderPlayer();
+
+// The native recorder is shared, so a leaving composer's stop must finish before the next composer
+// starts; recorder start and stop calls run through this queue.
+let recorderQueue: Promise<unknown> = Promise.resolve();
+const enqueueRecorderCall = <T,>(call: () => Promise<T> | T) => {
+  const result = recorderQueue.then(call);
+  recorderQueue = result.catch(() => {});
+  return result;
+};
 
 /**
  * ! Handling Audio Server Side
@@ -78,68 +87,91 @@ export const AudioRecorder = ({
 
   const [recorderData, setRecorderData] = useState<RecordBackType | undefined>(undefined);
 
-  useEffect(() => {
-    const requestAndroidPermission = async () => {
-      try {
-        const grants = await PermissionsAndroid.request(
-          PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
-        );
+  // 'idle' until the user sends or discards; the two are mutually exclusive.
+  const phaseRef = useRef<'idle' | 'sending' | 'discarding'>('idle');
+  const isMountedRef = useRef(true);
 
-        if (grants === PermissionsAndroid.RESULTS.GRANTED) {
-          addRecorderListener();
-        } else {
+  useEffect(() => {
+    isMountedRef.current = true;
+    let recorderStarted = false;
+
+    const startRecording = async () => {
+      if (Platform.OS === 'android') {
+        let granted = false;
+        try {
+          granted =
+            (await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO)) ===
+            PermissionsAndroid.RESULTS.GRANTED;
+        } catch (err) {
+          console.warn(err);
+        }
+        if (!isMountedRef.current) return;
+        if (!granted) {
+          setIsVoiceRecorderOpen(false);
           return;
         }
-      } catch (err) {
-        console.warn(err);
-        return;
       }
-    };
-    const addRecorderListener = () => {
-      ARPlayer.addRecordBackListener((recordingMeta: RecordBackType) => {
-        setRecorderData(recordingMeta);
-      });
       const dirs = ReactNativeBlobUtil.fs.dirs;
       const path = Platform.select({
         ios: `audio-${localRecordedAudioCacheFilePaths.length}.m4a`,
         android: `${dirs.CacheDir}/audio-${localRecordedAudioCacheFilePaths.length}.aac`,
       });
 
-      ARPlayer.startRecorder(path, {
-        AVFormatIDKeyIOS: AVEncodingOption.aac,
-        AVNumberOfChannelsKeyIOS: 2,
-        AVSampleRateKeyIOS: 44100,
-        AudioSourceAndroid: 1, // MIC
-        OutputFormatAndroid: 6, // AAC_ADTS
-        AudioEncoderAndroid: 3, // AAC
-        AudioSamplingRateAndroid: 16000,
-        AudioEncodingBitRateAndroid: 128000,
-        AudioChannelsAndroid: 2,
-      })
-        .then((value: string) => {
-          if (value) {
-            setIsAudioRecording(true);
-          }
-        })
-        .catch(error => {
-          Alert.alert(
-            'Error preparing audio file',
-            error instanceof Error ? error.message : String(error),
-          );
-          deleteRecorder();
+      try {
+        const value = await enqueueRecorderCall(async () => {
+          if (!isMountedRef.current) return undefined;
+          ARPlayer.addRecordBackListener((recordingMeta: RecordBackType) => {
+            if (isMountedRef.current) setRecorderData(recordingMeta);
+          });
+          recorderStarted = true;
+          return ARPlayer.startRecorder(path, {
+            AVFormatIDKeyIOS: AVEncodingOption.aac,
+            AVNumberOfChannelsKeyIOS: 2,
+            AVSampleRateKeyIOS: 44100,
+            AudioSourceAndroid: 1, // MIC
+            OutputFormatAndroid: 6, // AAC_ADTS
+            AudioEncoderAndroid: 3, // AAC
+            AudioSamplingRateAndroid: 16000,
+            AudioEncodingBitRateAndroid: 128000,
+            AudioChannelsAndroid: 2,
+          });
         });
+        if (value && isMountedRef.current) {
+          setIsAudioRecording(true);
+        }
+      } catch (error) {
+        if (!isMountedRef.current) return;
+        Alert.alert(
+          'Error preparing audio file',
+          error instanceof Error ? error.message : String(error),
+        );
+        deleteRecorder();
+      }
     };
-    if (Platform.OS === 'android') {
-      requestAndroidPermission();
-    } else {
-      addRecorderListener();
-    }
+    startRecording();
+
+    return () => {
+      isMountedRef.current = false;
+      // A send or discard in flight already stops the recorder itself.
+      const needsStop = phaseRef.current === 'idle';
+      enqueueRecorderCall(async () => {
+        if (!recorderStarted) return;
+        ARPlayer.removeRecordBackListener();
+        if (needsStop) await ARPlayer.stopRecorder().catch(() => {});
+      });
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const deleteRecorder = async () => {
-    await ARPlayer.stopRecorder();
-    setIsVoiceRecorderOpen(false);
+    if (phaseRef.current !== 'idle') return;
+    phaseRef.current = 'discarding';
+    try {
+      await enqueueRecorderCall(() => ARPlayer.stopRecorder());
+    } catch {
+      // Nothing was recording (start failed or permission denied); still leave recorder mode.
+    }
+    if (isMountedRef.current) setIsVoiceRecorderOpen(false);
   };
 
   const createAudioFile = async (value: string) => {
@@ -182,29 +214,36 @@ export const AudioRecorder = ({
   };
 
   const sendRecordedMessage = () => {
-    if (isSending) return;
+    if (phaseRef.current !== 'idle') return;
+    phaseRef.current = 'sending';
     setIsSending(true);
-    ARPlayer.stopRecorder()
+    enqueueRecorderCall(() => ARPlayer.stopRecorder())
       .then(async value => {
         try {
           const audioFile = await createAudioFile(value);
+          // The composer may have been left while the file was prepared; do not send from it.
+          if (!isMountedRef.current) return;
           dispatch(addNewCachePath(audioFile.originalPath));
           setIsVoiceRecorderOpen(false);
           onRecordingComplete(audioFile);
         } catch (error) {
           Sentry.captureException(error);
-          Alert.alert(
-            'Error preparing audio file',
-            error instanceof Error ? error.message : String(error),
-          );
+          if (isMountedRef.current) {
+            Alert.alert(
+              'Error preparing audio file',
+              error instanceof Error ? error.message : String(error),
+            );
+          }
         }
       })
       .catch(e => {
         console.error('Recording error:', e);
-        Alert.alert('Recording Error', e.toString());
+        if (isMountedRef.current) Alert.alert('Recording Error', e.toString());
       })
       .finally(() => {
-        setIsSending(false);
+        // A failed send leaves the recorder open for another attempt.
+        phaseRef.current = 'idle';
+        if (isMountedRef.current) setIsSending(false);
       });
   };
 
@@ -227,6 +266,7 @@ export const AudioRecorder = ({
         `max-h-[${TEXT_INPUT_CONTAINER_HEIGHT}px]`,
       )}>
       <Pressable
+        disabled={isSending}
         onPress={deleteRecorder}
         style={tailwind.style('h-10 w-10 flex items-center justify-center')}>
         <Icon icon={<Trash />} size={28} />

@@ -10,46 +10,67 @@ export type ImageContainerProps = Pick<ImageCellProps, 'imageSrc'> & {
   maxHeight?: number;
 };
 
-const imageDimensionsCache = new Map<string, { width: number; height: number }>();
+type Dimensions = { width: number; height: number };
 
-export const useImageDimensions = (imageSrc: string, maxWidth = 300, maxHeight = 360) => {
-  const [imageDimensions, setImageDimensions] = useState<{ width: number; height: number } | null>(
-    null,
-  );
+const MAX_CACHED_DIMENSIONS = 200;
+const imageDimensionsCache = new Map<string, Dimensions>();
+const inFlightProbes = new Map<string, Promise<Dimensions | null>>();
 
-  useEffect(() => {
-    let isMounted = true;
-    const cachedImageDimensions = imageDimensionsCache.get(imageSrc);
+const remember = (imageSrc: string, dimensions: Dimensions) => {
+  imageDimensionsCache.delete(imageSrc);
+  imageDimensionsCache.set(imageSrc, dimensions);
+  if (imageDimensionsCache.size > MAX_CACHED_DIMENSIONS) {
+    // Maps iterate in insertion order, so the first key is the least recently loaded.
+    imageDimensionsCache.delete(imageDimensionsCache.keys().next().value as string);
+  }
+};
 
-    if (cachedImageDimensions) {
-      setImageDimensions(cachedImageDimensions);
-      return () => {
-        isMounted = false;
-      };
-    }
+// Concurrent consumers of one URI share a single native probe.
+export const loadImageDimensions = (imageSrc: string): Promise<Dimensions | null> => {
+  const cached = imageDimensionsCache.get(imageSrc);
+  if (cached) {
+    remember(imageSrc, cached);
+    return Promise.resolve(cached);
+  }
+  const pending = inFlightProbes.get(imageSrc);
+  if (pending) return pending;
 
+  const probe = new Promise<Dimensions | null>(resolve => {
     RNImage.getSize(
       imageSrc,
       (width, height) => {
-        if (!isMounted || width <= 0 || height <= 0) {
+        if (width <= 0 || height <= 0) {
+          resolve(null);
           return;
         }
         const dimensions = { width, height };
-        imageDimensionsCache.set(imageSrc, dimensions);
-        setImageDimensions(dimensions);
+        remember(imageSrc, dimensions);
+        resolve(dimensions);
       },
-      () => {
-        if (!isMounted) {
-          return;
-        }
-        setImageDimensions(null);
-      },
+      () => resolve(null),
     );
+  }).finally(() => inFlightProbes.delete(imageSrc));
+  inFlightProbes.set(imageSrc, probe);
+  return probe;
+};
 
+export const useImageDimensions = (imageSrc: string, maxWidth = 300, maxHeight = 360) => {
+  // Tagged with its URI so a recycled row never lays out with the previous image's size.
+  const [loaded, setLoaded] = useState<{ uri: string; dimensions: Dimensions } | null>(null);
+
+  useEffect(() => {
+    if (imageDimensionsCache.has(imageSrc)) return undefined;
+    let isMounted = true;
+    loadImageDimensions(imageSrc).then(dimensions => {
+      if (isMounted && dimensions) setLoaded({ uri: imageSrc, dimensions });
+    });
     return () => {
       isMounted = false;
     };
   }, [imageSrc]);
+
+  const imageDimensions =
+    imageDimensionsCache.get(imageSrc) ?? (loaded?.uri === imageSrc ? loaded.dimensions : null);
 
   const imageStyle = useMemo(() => {
     const fallbackHeight = Math.round(maxWidth * 0.75);

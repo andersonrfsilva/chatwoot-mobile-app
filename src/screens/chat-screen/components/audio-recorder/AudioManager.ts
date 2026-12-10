@@ -22,17 +22,33 @@ let currentPath: Path;
 let currentCallback: Callback = () => {};
 let currentPosition = 0;
 let cutOff = false;
+// Bumped whenever a session starts or is stopped, so a late start or callback can tell it is stale.
+let generation = 0;
 
 // Interrupted playback can report premature completion.
 const CUT_OFF_GAP_MS = 1500;
 
-const play = async (path: string, from = 0) => {
+const noop: Callback = () => {};
+
+// Resolves false when another start or stop superseded this one while the native player was starting.
+const play = async (path: string, gen: number, from = 0) => {
   cutOff = false;
   const player = new AudioRecorderPlayer();
   audioRecorderPlayer = player;
-  await player.startPlayer(path);
-  if (from > 0) await player.seekToPlayer(from);
+  try {
+    await player.startPlayer(path);
+    if (gen === generation && from > 0) await player.seekToPlayer(from);
+  } catch (error) {
+    if (audioRecorderPlayer === player) audioRecorderPlayer = undefined;
+    player.removePlayBackListener();
+    throw error;
+  }
+  if (gen !== generation) {
+    await releaseNative(player);
+    return false;
+  }
   player.addPlayBackListener(async e => {
+    if (audioRecorderPlayer !== player) return;
     if (e.currentPosition === e.duration) {
       if (currentPosition > 0 && e.duration - currentPosition > CUT_OFF_GAP_MS) {
         const stoppedAt = currentPosition;
@@ -46,7 +62,7 @@ const play = async (path: string, from = 0) => {
         status: AudioStatus.STOPPED,
         data: e,
       });
-      await stopPlayer();
+      await endSession();
     } else {
       currentPosition = e.currentPosition;
       currentCallback({
@@ -55,42 +71,61 @@ const play = async (path: string, from = 0) => {
       });
     }
   });
+  return true;
+};
+
+const releaseNative = async (player: AudioRecorderPlayer) => {
+  player.removePlayBackListener();
+  await player.stopPlayer().catch(() => {});
 };
 
 const releasePlayer = async (player: AudioRecorderPlayer) => {
-  await player.stopPlayer().catch(() => {});
-  player.removePlayBackListener();
+  await releaseNative(player);
   if (audioRecorderPlayer !== player) return false;
   audioRecorderPlayer = undefined;
   return true;
 };
 
+// Clears the session state synchronously, then waits for the native stop.
+const endSession = () => {
+  const player = audioRecorderPlayer;
+  const callback = currentCallback;
+  audioRecorderPlayer = undefined;
+  cutOff = false;
+  currentPosition = 0;
+  const released = player ? releaseNative(player) : Promise.resolve();
+  callback({ status: AudioStatus.STOPPED });
+  return released;
+};
+
+/**
+ * Resolves true when this call started or resumed playback, false when a newer start or a stop
+ * superseded it; rejects when the native player cannot start.
+ */
 export const startPlayer = async (path: string, callback: Callback) => {
-  if (currentPath === undefined) {
-    currentPath = path;
-    currentCallback = callback;
-  } else if (currentPath !== path) {
+  const gen = ++generation;
+  if (currentPath !== undefined && currentPath !== path) {
     if (audioRecorderPlayer !== undefined) {
-      await stopPlayer();
+      await endSession();
     } else {
       currentPosition = 0;
       currentCallback({ status: AudioStatus.STOPPED });
     }
-    currentPath = path;
-    currentCallback = callback;
+    if (gen !== generation) return false;
   }
+  currentPath = path;
+  currentCallback = callback;
 
-  const shouldBeResumed = currentPath === path && currentPosition > 0;
-
-  if (shouldBeResumed) {
+  if (currentPosition > 0) {
     await resumePlayer();
-    return;
+    return gen === generation;
   }
 
-  await play(path);
-  currentCallback({
+  if (!(await play(path, gen))) return false;
+  callback({
     status: AudioStatus.STARTED,
   });
+  return true;
 };
 
 export const pausePlayer = async () => {
@@ -99,8 +134,9 @@ export const pausePlayer = async () => {
 };
 
 export const resumePlayer = async () => {
+  const gen = generation;
   if (!audioRecorderPlayer && currentPath && cutOff) {
-    await play(currentPath, currentPosition);
+    if (!(await play(currentPath, gen, currentPosition))) return;
   } else {
     await audioRecorderPlayer?.resumePlayer();
   }
@@ -114,11 +150,16 @@ export const seekTo = async (position: number) => {
   currentCallback({ status: AudioStatus.PLAYING });
 };
 
-export const stopPlayer = async () => {
-  cutOff = false;
-  await audioRecorderPlayer?.stopPlayer();
-  audioRecorderPlayer?.removePlayBackListener();
-  currentPosition = 0;
-  currentCallback({ status: AudioStatus.STOPPED });
-  audioRecorderPlayer = undefined;
+/**
+ * Stops playback. With an `owner` (the callback it passed to `startPlayer`), only that session is
+ * stopped; resolves whether a session was stopped.
+ */
+export const stopPlayer = async (owner?: Callback) => {
+  if (owner && currentCallback !== owner) return false;
+  generation++;
+  const released = endSession();
+  currentPath = undefined;
+  currentCallback = noop;
+  await released;
+  return true;
 };
