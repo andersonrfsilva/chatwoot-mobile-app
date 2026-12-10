@@ -11,6 +11,8 @@ import ChatScreen from '@/screens/chat-screen/ChatScreen';
 import ComposeScreen from '@/screens/chat-screen/ComposeScreen';
 import MacrosScreen from '@/screens/chat-screen/MacrosScreen';
 import BulkPickerScreen from '@/screens/conversations/BulkPickerScreen';
+import type { Message } from '@/types';
+import ForwardPickerScreen from '@/screens/chat-screen/ForwardPickerScreen';
 import ConversationActionsScreen from '@/screens/chat-screen/ConversationActionsScreen';
 import ContactDetailsScreen from '@/screens/contact-details/ContactDetailsScreen';
 import DashboardScreen from '@/screens/dashboard/DashboardScreen';
@@ -50,6 +52,7 @@ export type TabBarExcludedScreenParamList = {
   MacrosScreen: { conversationId: number };
   ConversationActionsScreen: { conversationId: number };
   BulkPicker: { kind: 'assign' | 'label' };
+  ForwardPicker: { message: Message };
   ConversationActions: undefined;
   Dashboard: { url: string };
   EmailMessage: { conversationId: number; messageId: number };
@@ -111,6 +114,11 @@ export const AppTabs = () => {
             options={{ presentation: 'modal' }}
             name="BulkPicker"
             component={BulkPickerScreen}
+          />
+          <Stack.Screen
+            options={{ presentation: 'modal' }}
+            name="ForwardPicker"
+            component={ForwardPickerScreen}
           />
           <Stack.Screen
             options={{ presentation: 'modal' }}

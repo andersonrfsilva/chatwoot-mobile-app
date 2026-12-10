@@ -246,6 +246,16 @@
     "FILE_PREVIEW_ERROR": "Not able to preview file",
     "DELETE_MESSAGE_SUCCESS": "Message deleted successfully",
     "DELETE_MESSAGE_ERROR": "Failed to delete message",
+    "FORWARD": {
+      "TITLE": "Forward to",
+      "SEARCH": "Search conversations",
+      "EMPTY": "No conversations found",
+      "CONFIRM_TITLE": "Forward message?",
+      "CONFIRM_BODY": "Send to {{name}}",
+      "CONFIRM_ACTION": "Forward",
+      "SUCCESS": "Message forwarded",
+      "ERROR": "Failed to forward message"
+    },
     "NO_CONTENT": "No content available",
     "ASSIGN_CHANGE": "Conversation Assignee changed",
     "TEAM_CHANGE": "Conversation Team changed",
@@ -344,7 +354,8 @@
       "COPY": "Copy",
       "REPLY": "Reply",
       "DELETE_MESSAGE": "Delete message",
-      "TRANSLATE": "Translate"
+      "TRANSLATE": "Translate",
+      "FORWARD": "Forward"
     },
     "FAILED_TO_SEND": "Failed to send",
     "RETRY_MESSAGE": "Retry",

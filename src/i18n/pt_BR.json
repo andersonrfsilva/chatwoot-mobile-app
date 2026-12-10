@@ -162,6 +162,16 @@
     "STORY_NOT_AVAILABLE": "Esta história não está mais disponível",
     "DELETE_MESSAGE_SUCCESS": "Mensagem excluída com sucesso",
     "DELETE_MESSAGE_ERROR": "Falha ao excluir a mensagem",
+    "FORWARD": {
+      "TITLE": "Encaminhar para",
+      "SEARCH": "Buscar conversas",
+      "EMPTY": "Nenhuma conversa encontrada",
+      "CONFIRM_TITLE": "Encaminhar mensagem?",
+      "CONFIRM_BODY": "Enviar para {{name}}",
+      "CONFIRM_ACTION": "Encaminhar",
+      "SUCCESS": "Mensagem encaminhada",
+      "ERROR": "Falha ao encaminhar a mensagem"
+    },
     "NO_CONTENT": "Nenhum conteúdo disponível",
     "ASSIGN_CHANGE": "Responsável da conversa alterado",
     "TEAM_CHANGE": "Time alterado",
@@ -217,7 +227,8 @@
     "LONG_PRESS_ACTIONS": {
       "COPY": "Copiar",
       "REPLY": "Responder",
-      "DELETE_MESSAGE": "Apagar mensagem"
+      "DELETE_MESSAGE": "Apagar mensagem",
+      "FORWARD": "Encaminhar"
     },
     "EMAIL_HEADER": {
       "FROM": "De",

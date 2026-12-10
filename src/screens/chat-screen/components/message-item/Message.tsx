@@ -48,6 +48,8 @@ import { useMessageEntrance } from './useMessageEntrance';
 import { BubbleTail } from './BubbleTail';
 import { useMessageConversationInfo } from './useMessageConversationInfo';
 import { deleteMessageWithFeedback, isPersistedMessage } from './messageActions';
+import { canForwardMessage } from './forwardMessage';
+import { useNavigation } from '@react-navigation/native';
 import { CaptainAvatar } from './CaptainAvatar';
 import { senderNameColor, splitGroupSender } from './groupSender';
 import { usePaneRightInset } from '@/navigation/split/usePaneRightInset';
@@ -389,6 +391,7 @@ const MessageWrapper = ({
 
 export const MessageComponent = (props: MessageComponentProps) => {
   const dispatch = useAppDispatch();
+  const navigation = useNavigation();
   const { conversationId } = useChatWindowContext();
   const { item, currentUserId, isEmailInbox, isTargetMessage = false } = props;
   const {
@@ -528,6 +531,23 @@ export const MessageComponent = (props: MessageComponentProps) => {
         title: i18n.t('CONVERSATION.LONG_PRESS_ACTIONS.REPLY'),
         icon: <ReplyIcon />,
         handleOnPressMenuOption: () => handleQuoteReply(message),
+        destructive: false,
+      });
+    }
+
+    if (canForwardMessage(message) && !isFailedOrProcessing) {
+      menuOptions.push({
+        title: i18n.t('CONVERSATION.LONG_PRESS_ACTIONS.FORWARD'),
+        icon: (
+          <View style={{ transform: [{ scaleX: -1 }] }}>
+            <ReplyIcon />
+          </View>
+        ),
+        handleOnPressMenuOption: () =>
+          (navigation as unknown as { navigate: (name: string, params: object) => void }).navigate(
+            'ForwardPicker',
+            { message },
+          ),
         destructive: false,
       });
     }
