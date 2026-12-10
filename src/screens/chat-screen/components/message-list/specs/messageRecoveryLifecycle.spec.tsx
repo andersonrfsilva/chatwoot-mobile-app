@@ -42,6 +42,7 @@ jest.mock('@/store/auth/authSelectors', () => ({
 }));
 jest.mock('@/store/settings/settingsSelectors', () => ({
   selectWebSocketUrl: () => 'wss://example.test',
+  selectCompactChat: () => false,
 }));
 jest.mock('@/store/conversation/sendMessageSlice', () => ({ selectAttachments: () => [] }));
 jest.mock('@/store/inbox/inboxSelectors', () => ({ selectInboxById: () => null }));

@@ -27,7 +27,7 @@ import {
   selectPubSubToken,
   selectUserId,
 } from '@/store/auth/authSelectors';
-import { selectWebSocketUrl } from '@/store/settings/settingsSelectors';
+import { selectCompactChat, selectWebSocketUrl } from '@/store/settings/settingsSelectors';
 import actionCableConnector from '@/utils/actionCable';
 import { usePaneRightInset } from '@/navigation/split/usePaneRightInset';
 
@@ -284,7 +284,9 @@ export const MessagesListContainer = () => {
   }, [conversationId, messageId]);
 
   const buildRows = useMemo(createMessageRowBuilder, []);
-  const isGroup = isGroupIdentifier(conversation?.meta?.sender?.identifier);
+  const compact = useAppSelector(selectCompactChat);
+  // Participant-aware runs belong to the WhatsApp-style compact view only.
+  const isGroup = compact && isGroupIdentifier(conversation?.meta?.sender?.identifier);
   const messagesWithGrouping = useMemo(
     () => buildRows(messages, isGroup),
     [buildRows, messages, isGroup],

@@ -229,17 +229,17 @@ const MessageWrapper = ({
     !!avatarInfo.name &&
     ((orientation === ORIENTATION.LEFT && shouldShowAvatar) ||
       (orientation === ORIENTATION.RIGHT && !isOwnMessage));
-  // Compact mode names other senders (agents, group participants) on top of their first bubble.
+  // Compact mode names other public senders (agents, group participants) on top of their first
+  // bubble instead of the footer; notes and bots keep the footer name.
+  const isCompactPublicSender = compact && !IOS_DESIGN && !item.private && !avatarInfo.isBot;
   const compactSenderName =
-    compact &&
-    !IOS_DESIGN &&
+    isCompactPublicSender &&
     !isRight &&
     shouldShowAvatar &&
-    !avatarInfo.isBot &&
     !shouldGroupWithNext &&
     !!avatarInfo.name;
   const shouldShowSenderName =
-    !IOS_DESIGN && hasAvatar && !!avatarInfo.name && !(compact && !avatarInfo.isBot);
+    !IOS_DESIGN && hasAvatar && !!avatarInfo.name && !isCompactPublicSender;
   const shouldShowTail = hasAvatar && !isRight && variant !== MESSAGE_VARIANTS.UNSUPPORTED;
 
   return (
