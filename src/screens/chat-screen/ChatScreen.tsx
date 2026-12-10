@@ -98,10 +98,14 @@ const ChatScreenWrapper = (props: ChatScreenProps) => {
   const dispatch = useAppDispatch();
   const slaPillVisibility = useSharedValue(1);
   const { conversationId } = useChatWindowContext();
-  const conversation = useAppSelector(state => selectConversationById(state, conversationId));
-
-  const { meta: { sender: { name = '', thumbnail = '' } = {} } = {} } = conversation || {};
-  const { inboxId } = conversation || {};
+  // Narrow selectors: the shell must not rerender on every message change.
+  const name = useAppSelector(
+    state => selectConversationById(state, conversationId)?.meta?.sender?.name,
+  );
+  const thumbnail = useAppSelector(
+    state => selectConversationById(state, conversationId)?.meta?.sender?.thumbnail,
+  );
+  const inboxId = useAppSelector(state => selectConversationById(state, conversationId)?.inboxId);
 
   useEffect(() => {
     const inboxIds = inboxId ? [inboxId] : [];
@@ -131,7 +135,10 @@ const ChatScreen = (props: ChatScreenProps) => {
 
   const conversationError = useAppSelector(state => selectConversationError(state));
   const conversationFetching = useAppSelector(state => selectConversationFetching(state));
-  const conversation = useAppSelector(state => selectConversationById(state, conversationId));
+  const hasConversation = useAppSelector(state => !!selectConversationById(state, conversationId));
+  const senderId = useAppSelector(
+    state => selectConversationById(state, conversationId)?.meta?.sender?.id,
+  );
   const accountId = useAppSelector(selectCurrentUserAccountId);
 
   const fetchConversation = () => {
@@ -141,7 +148,7 @@ const ChatScreen = (props: ChatScreenProps) => {
   // Refetch when the conversation or account changes, since a push can reuse this
   // screen with new params instead of remounting.
   useEffect(() => {
-    if (!conversation) {
+    if (!hasConversation) {
       fetchConversation();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -155,7 +162,6 @@ const ChatScreen = (props: ChatScreenProps) => {
   // Unfolding hands chat to split view.
   const isSplitLayout = useIsSplitLayout();
   const wasSplitLayout = useRef(isSplitLayout);
-  const senderId = conversation?.meta?.sender?.id;
   useEffect(() => {
     const unfolded = !wasSplitLayout.current && isSplitLayout;
     wasSplitLayout.current = isSplitLayout;
@@ -181,7 +187,7 @@ const ChatScreen = (props: ChatScreenProps) => {
     }
   };
 
-  if (conversation) {
+  if (hasConversation) {
     const { messageId } = props.route.params;
     const screen = (
       <SafeAreaView

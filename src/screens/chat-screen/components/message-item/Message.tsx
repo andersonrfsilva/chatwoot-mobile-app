@@ -4,7 +4,6 @@ import { Channel, Message } from '@/types';
 import { selectCompactChat } from '@/store/settings/settingsSelectors';
 import Animated from 'react-native-reanimated';
 import { useAppDispatch, useAppSelector } from '@/hooks';
-import { selectConversationById } from '@/store/conversation/conversationSelectors';
 import { selectInboxById } from '@/store/inbox/inboxSelectors';
 import { useChatWindowContext } from '@/context';
 import { conversationActions } from '@/store/conversation/conversationActions';
@@ -47,6 +46,7 @@ import { Avatar } from '@/components-next';
 import { useTargetMessageAnimation } from './useTargetMessageAnimation';
 import { useMessageEntrance } from './useMessageEntrance';
 import { BubbleTail } from './BubbleTail';
+import { useMessageConversationInfo } from './useMessageConversationInfo';
 import { deleteMessageWithFeedback, isPersistedMessage } from './messageActions';
 import { CaptainAvatar } from './CaptainAvatar';
 import { usePaneRightInset } from '@/navigation/split/usePaneRightInset';
@@ -377,9 +377,7 @@ export const MessageComponent = (props: MessageComponentProps) => {
 
   const hapticSelection = useHaptic();
   const compact = useAppSelector(selectCompactChat);
-  const conversation = useAppSelector(state => selectConversationById(state, conversationId));
-  const channel = conversation?.channel || conversation?.meta?.channel;
-  const { inboxId } = conversation || {};
+  const { channel, inboxId, canReply } = useMessageConversationInfo(conversationId);
   const inbox = useAppSelector(state => (inboxId ? selectInboxById(state, inboxId) : undefined));
 
   const variant = () => {
@@ -428,7 +426,7 @@ export const MessageComponent = (props: MessageComponentProps) => {
 
   // Mirrors the condition the reply box uses to decide between reply and note mode, so the retry
   // button is offered exactly where a public reply could still be composed.
-  const canSendPublicReply = !!conversation?.canReply || isAWhatsAppChannel(inbox);
+  const canSendPublicReply = !!canReply || isAWhatsAppChannel(inbox);
 
   const handleRetryMessage = async () => {
     hapticSelection?.();
