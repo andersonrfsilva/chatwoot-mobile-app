@@ -9,6 +9,8 @@ export interface SectionState {
   hasMore: boolean;
   hasError: boolean;
   isCancelled: boolean;
+  /** Request whose terminal action may still update this section; anything else is stale. */
+  requestId: string | null;
 }
 
 export interface SearchState {
@@ -25,6 +27,7 @@ const createInitialSectionState = (): SectionState => ({
   hasMore: false,
   hasError: false,
   isCancelled: false,
+  requestId: null,
 });
 
 const createInitialSections = (): Record<SearchSectionType, SectionState> => {
@@ -56,6 +59,7 @@ const searchSlice = createSlice({
           section.hasMore = false;
           section.hasError = false;
           section.isCancelled = false;
+          section.requestId = null;
         }
       });
       state.isSearchCompleted = false;
@@ -71,6 +75,7 @@ const searchSlice = createSlice({
           section.hasMore = false;
           section.hasError = false;
           section.isCancelled = false;
+          section.requestId = null;
         }
       });
       state.isSearchCompleted = false;
@@ -88,6 +93,7 @@ const searchSlice = createSlice({
           sectionState.isLoading = true;
           sectionState.hasError = false;
           sectionState.isCancelled = false;
+          sectionState.requestId = actionMeta.meta.requestId;
           state.isSearchCompleted = false;
           if (actionMeta.meta.arg.page === 1) {
             sectionState.currentPage = 1;
@@ -99,8 +105,8 @@ const searchSlice = createSlice({
         const sectionState = state.sections[sectionId];
         if (!sectionState) return;
 
-        // Discard stale responses — section is still loading for the current query
-        if (actionMeta.meta.arg.q !== state.query) return;
+        // Discard responses of requests that were superseded or reset, even for the same query text
+        if (sectionState.requestId !== actionMeta.meta.requestId) return;
 
         sectionState.isLoading = false;
 
@@ -125,8 +131,8 @@ const searchSlice = createSlice({
         const sectionState = state.sections[sectionId];
         if (!sectionState) return;
 
-        // Discard stale responses — section is still loading for the current query
-        if (actionMeta.meta.arg.q !== state.query) return;
+        // Discard responses of requests that were superseded or reset, even for the same query text
+        if (sectionState.requestId !== actionMeta.meta.requestId) return;
 
         // For aborted requests (e.g. user navigated away), stop loading
         // but don't mark as error so the section stays in its current state
