@@ -12,7 +12,10 @@ export const selectIsLoggingIn = createSelector(selectAuth, auth => auth.uiFlags
 
 export const selectAuthError = createSelector(selectAuth, auth => auth.error);
 
-export const selectLoggedIn = createSelector(selectAuth, auth => auth.user !== null);
+export const selectLoggedIn = createSelector(
+  selectAuth,
+  auth => auth.user !== null && !!auth.headers,
+);
 
 export const selectUserId = createSelector(selectAuth, auth => auth.user?.id);
 
