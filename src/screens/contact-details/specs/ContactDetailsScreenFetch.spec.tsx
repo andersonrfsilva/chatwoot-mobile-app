@@ -55,14 +55,13 @@ jest.mock('@/store/contact/contactConversationActions', () => ({
   contactConversationActions: { getContactConversations: (p: unknown) => mockGetConversations(p) },
 }));
 
-const element = (conversationId: number, contactId?: number) => (
-  <ContactDetailsScreen
-    {...({
-      route: { key: 'k', name: 'ContactDetails', params: { conversationId, contactId } },
-      navigation: {},
-    } as never)}
-  />
-);
+const element = (conversationId: number, contactId?: number) => {
+  const props = {
+    route: { key: 'k', name: 'ContactDetails', params: { conversationId, contactId } },
+    navigation: {},
+  } as unknown as React.ComponentProps<typeof ContactDetailsScreen>;
+  return <ContactDetailsScreen {...props} />;
+};
 
 describe('ContactDetailsScreen contact data fetch', () => {
   beforeEach(() => {

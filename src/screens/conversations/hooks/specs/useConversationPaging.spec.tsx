@@ -24,7 +24,7 @@ describe('useConversationPaging', () => {
 
   it('does not request the same page twice for back-to-back end-reached events', async () => {
     let resolve!: (ok: boolean) => void;
-    const fetchPage = jest.fn(() => new Promise<boolean>(r => (resolve = r)));
+    const fetchPage = jest.fn((_page: number) => new Promise<boolean>(r => (resolve = r)));
     mount(fetchPage);
     act(() => {
       mockApi.loadMore();
@@ -36,7 +36,7 @@ describe('useConversationPaging', () => {
 
   it('ignores a page that resolves after the list was reset', async () => {
     let resolve!: (ok: boolean) => void;
-    const fetchPage = jest.fn(() => new Promise<boolean>(r => (resolve = r)));
+    const fetchPage = jest.fn((_page: number) => new Promise<boolean>(r => (resolve = r)));
     mount(fetchPage);
     act(() => {
       mockApi.loadMore();
