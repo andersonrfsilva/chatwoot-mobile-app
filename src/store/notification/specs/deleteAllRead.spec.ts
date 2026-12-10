@@ -1,4 +1,8 @@
-import reducer from '../notificationSlice';
+import reducer, {
+  removeNotification,
+  requestNotificationsReload,
+  resetNotifications,
+} from '../notificationSlice';
 import { notificationActions } from '../notificationAction';
 import { NotificationService } from '../notificationService';
 import { apiService } from '@/services/APIService';
@@ -68,4 +72,78 @@ test('rejected leaves state unchanged', () => {
   const before = loaded();
   const state = reducer(before, notificationActions.deleteAllRead.rejected(new Error('x'), 'r'));
   expect(state).toEqual(before);
+});
+
+describe('pagination reload after clear', () => {
+  const page = (n: string, payload: Notification[]) => ({
+    payload,
+    meta: { currentPage: n, unreadCount: 2, count: 5 },
+  });
+  const removed = (id: number) =>
+    removeNotification({
+      accountId: 1,
+      count: 0,
+      unreadCount: 2,
+      notification: item(id, 'x'),
+    } as never);
+  function multiPage() {
+    const a1 = { page: 1, sort_order: 'desc' as const };
+    const a2 = { page: 2, sort_order: 'desc' as const };
+    let state = reducer(undefined, notificationActions.fetchNotifications.pending('p1', a1));
+    state = reducer(
+      state,
+      notificationActions.fetchNotifications.fulfilled(
+        page('1', [item(1, 'x'), item(2), item(3, 'x')]),
+        'p1',
+        a1,
+      ),
+    );
+    state = reducer(state, notificationActions.fetchNotifications.pending('p2', a2));
+    return reducer(
+      state,
+      notificationActions.fetchNotifications.fulfilled(
+        page('2', [item(4), item(5, 'x')]),
+        'p2',
+        a2,
+      ),
+    );
+  }
+
+  test('first removal after clear bumps reloadToken exactly once', () => {
+    let state = reducer(multiPage(), notificationActions.deleteAllRead.fulfilled(undefined, 'r'));
+    expect([...state.ids].sort()).toEqual([2, 4]);
+    expect(state.clearReadPending).toBe(true);
+    expect(state.reloadToken).toBe(0);
+    state = reducer(state, removed(1));
+    expect(state.clearReadPending).toBe(false);
+    expect(state.reloadToken).toBe(1);
+    state = reducer(state, removed(3));
+    expect(state.reloadToken).toBe(1);
+    state = reducer(state, requestNotificationsReload());
+    expect(state.reloadToken).toBe(1);
+  });
+
+  test('timeout fallback bumps only while pending', () => {
+    let state = reducer(multiPage(), notificationActions.deleteAllRead.fulfilled(undefined, 'r'));
+    state = reducer(state, requestNotificationsReload());
+    expect(state.reloadToken).toBe(1);
+    expect(state.clearReadPending).toBe(false);
+  });
+
+  test('reset clears pending flag and a fresh page 1 shows all unread rows', () => {
+    let state = reducer(multiPage(), notificationActions.deleteAllRead.fulfilled(undefined, 'r'));
+    state = reducer(state, resetNotifications());
+    expect(state.clearReadPending).toBe(false);
+    const a1 = { page: 1, sort_order: 'desc' as const };
+    state = reducer(state, notificationActions.fetchNotifications.pending('fresh', a1));
+    state = reducer(
+      state,
+      notificationActions.fetchNotifications.fulfilled(
+        page('1', [item(2), item(4), item(6)]),
+        'fresh',
+        a1,
+      ),
+    );
+    expect([...state.ids].sort()).toEqual([2, 4, 6]);
+  });
 });

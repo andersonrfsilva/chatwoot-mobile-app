@@ -14,6 +14,8 @@ export interface NotificationState {
   versions: Record<number, number>;
   requests: Record<string, { id: number; version: number }>;
   fetchRequest?: { id: string; revision: number };
+  clearReadPending: boolean;
+  reloadToken: number;
   uiFlags: {
     isLoading: boolean;
     isAllNotificationsRead: boolean;
@@ -32,6 +34,8 @@ const initialState = notificationsAdapter.getInitialState<NotificationState>({
   generation: 0,
   versions: {},
   requests: {},
+  clearReadPending: false,
+  reloadToken: 0,
   uiFlags: {
     isLoading: false,
     isAllNotificationsRead: false,
@@ -54,6 +58,12 @@ const notificationsSlice = createSlice({
       state.versions = {};
       state.requests = {};
       state.fetchRequest = undefined;
+      state.clearReadPending = false;
+    },
+    requestNotificationsReload: state => {
+      if (!state.clearReadPending) return;
+      state.clearReadPending = false;
+      state.reloadToken += 1;
     },
     addNotification(state, action: PayloadAction<NotificationCreatedResponse>) {
       const { notification, unreadCount } = action.payload;
@@ -70,6 +80,10 @@ const notificationsSlice = createSlice({
       notificationsAdapter.removeOne(state, notification.id);
       state.unreadCount = unreadCount;
       updateBadgeCount({ count: unreadCount });
+      if (state.clearReadPending) {
+        state.clearReadPending = false;
+        state.reloadToken += 1;
+      }
     },
     updateNotification(state, action: PayloadAction<NotificationCreatedResponse>) {
       const { notification, unreadCount, count } = action.payload;
@@ -157,6 +171,7 @@ const notificationsSlice = createSlice({
         });
         notificationsAdapter.removeMany(state, ids);
         state.totalCount = Math.max(0, state.totalCount - ids.length);
+        state.clearReadPending = true;
       })
       .addCase(notificationActions.markOneAsRead.pending, (state, action) => {
         const id = action.meta.arg;
@@ -213,6 +228,11 @@ const notificationsSlice = createSlice({
   },
 });
 
-export const { resetNotifications, addNotification, removeNotification, updateNotification } =
-  notificationsSlice.actions;
+export const {
+  resetNotifications,
+  requestNotificationsReload,
+  addNotification,
+  removeNotification,
+  updateNotification,
+} = notificationsSlice.actions;
 export default notificationsSlice.reducer;
