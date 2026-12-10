@@ -4,10 +4,12 @@ import { contactConversationActions } from './contactConversationActions';
 import { Conversation } from '@/types';
 interface ContactConversationState {
   records: { [key: number]: Conversation[] };
+  failed: { [key: number]: boolean };
 }
 
 const initialState: ContactConversationState = {
   records: {},
+  failed: {},
 };
 
 const contactConversationSlice = createSlice({
@@ -16,13 +18,17 @@ const contactConversationSlice = createSlice({
   reducers: {},
   extraReducers: builder => {
     builder
+      .addCase(contactConversationActions.getContactConversations.pending, (state, action) => {
+        delete state.failed[action.meta.arg.contactId];
+      })
       .addCase(contactConversationActions.getContactConversations.fulfilled, (state, action) => {
         const { contactId, conversations } = action.payload;
         state.records[contactId] = conversations;
+        delete state.failed[contactId];
       })
       .addCase(contactConversationActions.getContactConversations.rejected, (state, action) => {
-        const { contactId } = action.meta.arg;
-        state.records[contactId] = state.records[contactId] || [];
+        // Keep any previously loaded history; only flag the failure.
+        state.failed[action.meta.arg.contactId] = true;
       });
   },
 });
@@ -34,5 +40,8 @@ export const selectContactConversationsByContactId = (contactId: number) => (sta
 
 export const selectHasLoadedContactConversations = (contactId: number) => (state: RootState) =>
   state.contactConversations.records[contactId] !== undefined;
+
+export const selectHasFailedContactConversations = (contactId: number) => (state: RootState) =>
+  state.contactConversations.failed[contactId] === true;
 
 export default contactConversationSlice.reducer;

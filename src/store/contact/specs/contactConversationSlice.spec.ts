@@ -1,5 +1,6 @@
 import reducer, {
   selectContactConversationsByContactId,
+  selectHasFailedContactConversations,
   selectHasLoadedContactConversations,
 } from '../contactConversationSlice';
 import { contactConversationActions } from '../contactConversationActions';
@@ -9,8 +10,8 @@ import type { Conversation } from '@/types';
 const { getContactConversations } = contactConversationActions;
 
 const conversation = (id: number) => ({ id }) as Conversation;
-const rootState = (records: Record<number, Conversation[]>) =>
-  ({ contactConversations: { records } }) as unknown as RootState;
+const rootState = (records: Record<number, Conversation[]>, failed: Record<number, boolean> = {}) =>
+  ({ contactConversations: { records, failed } }) as unknown as RootState;
 
 describe('contactConversation reducer', () => {
   it('stores the fetched conversations for the contact', () => {
@@ -25,20 +26,36 @@ describe('contactConversation reducer', () => {
     expect(state.records[7]).toEqual([conversation(1), conversation(2)]);
   });
 
-  it('marks a contact as loaded with no conversations when its first fetch fails', () => {
+  it('flags a failed first fetch without recording an empty history', () => {
     const state = reducer(
       undefined,
       getContactConversations.rejected(null, 'request', { contactId: 7 }, 'offline'),
     );
-    expect(state.records[7]).toEqual([]);
+    expect(state.records[7]).toBeUndefined();
+    expect(state.failed[7]).toBe(true);
   });
 
   it('keeps the cached conversations when a later fetch fails', () => {
     const state = reducer(
-      { records: { 7: [conversation(1)] } },
+      { records: { 7: [conversation(1)] }, failed: {} },
       getContactConversations.rejected(null, 'request', { contactId: 7 }, 'offline'),
     );
     expect(state.records[7]).toEqual([conversation(1)]);
+    expect(state.failed[7]).toBe(true);
+  });
+
+  it('clears the failure when a retry starts and when it succeeds', () => {
+    const failed = { records: {}, failed: { 7: true } };
+    const retrying = reducer(failed, getContactConversations.pending('request', { contactId: 7 }));
+    expect(retrying.failed[7]).toBeUndefined();
+    const done = reducer(
+      failed,
+      getContactConversations.fulfilled({ contactId: 7, conversations: [] }, 'request', {
+        contactId: 7,
+      }),
+    );
+    expect(done.failed[7]).toBeUndefined();
+    expect(done.records[7]).toEqual([]);
   });
 });
 
@@ -52,5 +69,10 @@ describe('contactConversation selectors', () => {
   it('reports a fetched contact as loaded, even with no conversations', () => {
     const state = rootState({ 7: [] });
     expect(selectHasLoadedContactConversations(7)(state)).toBe(true);
+  });
+
+  it('reports a failed fetch', () => {
+    expect(selectHasFailedContactConversations(7)(rootState({}, { 7: true }))).toBe(true);
+    expect(selectHasFailedContactConversations(7)(rootState({}))).toBe(false);
   });
 });

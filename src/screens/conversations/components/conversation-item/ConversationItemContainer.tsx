@@ -6,10 +6,11 @@ import Animated, { SharedValue } from 'react-native-reanimated';
 
 import { useRefsContext } from '@/context';
 import { useAppDispatch, useAppSelector } from '@/hooks';
-import { Conversation } from '@/types';
+import { Conversation, TypingUser } from '@/types';
+import type { RootState } from '@/store';
 import {
   toggleSelection,
-  selectSelected,
+  selectIsConversationSelected,
   selectSingleConversation,
   clearSelection,
 } from '@/store/conversation/conversationSelectedSlice';
@@ -17,7 +18,6 @@ import { selectCurrentState, setCurrentState } from '@/store/conversation/conver
 import { setActionState } from '@/store/conversation/conversationActionSlice';
 import { selectInboxById } from '@/store/inbox/inboxSelectors';
 import { selectContactById } from '@/store/contact/contactSelectors';
-import { selectTypingUsersByConversationId } from '@/store/conversation/conversationTypingSlice';
 import { conversationActions } from '@/store/conversation/conversationActions';
 import { selectAllLabels } from '@/store/label/labelSelectors';
 
@@ -68,6 +68,8 @@ const StatusComponent = React.memo(() => {
   );
 });
 
+const NO_TYPING_USERS: TypingUser[] = [];
+
 export const ConversationItemContainer = memo((props: ConversationItemContainerProps) => {
   const { conversationItem, index, openedRowIndex, nextConversationId } = props;
   const {
@@ -101,12 +103,15 @@ export const ConversationItemContainer = memo((props: ConversationItemContainerP
   const allLabels = useAppSelector(selectAllLabels);
   const contact = useAppSelector(state => selectContactById(state, contactId));
   const inbox = useAppSelector(state => selectInboxById(state, inboxId));
-  const typingUsers = useAppSelector(selectTypingUsersByConversationId(id));
-  const selected = useAppSelector(selectSelected);
+  // Row-scoped selectors: a primitive/shared-empty result keeps other rows from re-rendering when
+  // someone else's typing state or bulk selection changes.
+  const typingUsers = useAppSelector(
+    (state: RootState) => state.conversationTyping.records[id] ?? NO_TYPING_USERS,
+  );
+  const isSelected = useAppSelector(state => selectIsConversationSelected(state, id));
   const currentState = useAppSelector(selectCurrentState);
 
   const { availabilityStatus, name: contactName, thumbnail: contactThumbnail } = contact || {};
-  const isSelected = useMemo(() => id in selected, [selected, id]);
   const isTyping = useMemo(() => isContactTyping(typingUsers, contactId), [typingUsers, contactId]);
   const typingText = useMemo(() => getTypingUsersText({ users: typingUsers }), [typingUsers]);
 

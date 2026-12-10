@@ -1,17 +1,19 @@
 import React from 'react';
-import { ActivityIndicator, Platform, StyleSheet } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import i18n from '@/i18n';
 import { useTailwind } from '@/theme/useTailwind';
-import { useAppSelector } from '@/hooks';
+import { useAppDispatch, useAppSelector } from '@/hooks';
 import { getLastMessage, IOS_DESIGN } from '@/utils';
 import { useIsInDetailPane } from '@/navigation/split/SplitViewContext';
 import {
   selectContactConversationsByContactId,
+  selectHasFailedContactConversations,
   selectHasLoadedContactConversations,
 } from '@/store/contact/contactConversationSlice';
 
+import { contactConversationActions } from '@/store/contact/contactConversationActions';
 import { PreviousConversationItem } from './PreviousConversationItem';
 
 interface ContactPreviousConversationsProps {
@@ -26,6 +28,30 @@ export const ContactPreviousConversations = (props: ContactPreviousConversations
 
   const conversations = useAppSelector(selectContactConversationsByContactId(contactId));
   const hasLoaded = useAppSelector(selectHasLoadedContactConversations(contactId));
+  const hasFailed = useAppSelector(selectHasFailedContactConversations(contactId));
+  const dispatch = useAppDispatch();
+
+  const retry = () => {
+    dispatch(contactConversationActions.getContactConversations({ contactId }));
+  };
+
+  const retryRow = (
+    <Pressable
+      accessibilityRole="button"
+      onPress={retry}
+      style={tailwind.style('items-center justify-center py-4 px-4')}>
+      <Animated.Text
+        style={tailwind.style('text-base font-inter-420-20 leading-[22px] text-gray-900')}>
+        {i18n.t('CONTACT_CONVERSATIONS.ERROR', {
+          defaultValue: 'Could not load previous conversations',
+        })}
+      </Animated.Text>
+      <Animated.Text
+        style={tailwind.style('text-sm font-inter-medium-24 leading-[20px] text-blue-800')}>
+        {i18n.t('CONTACT_CONVERSATIONS.RETRY', { defaultValue: 'Retry' })}
+      </Animated.Text>
+    </Pressable>
+  );
 
   const previousConversations = conversations.filter(
     conversation =>
@@ -34,6 +60,18 @@ export const ContactPreviousConversations = (props: ContactPreviousConversations
   );
 
   const renderContent = () => {
+    if (!hasLoaded && hasFailed) {
+      return (
+        <Animated.View
+          style={[
+            tailwind.style('rounded-[13px] mx-4 bg-white'),
+            isInPane ? null : styles.listShadow,
+          ]}>
+          {retryRow}
+        </Animated.View>
+      );
+    }
+
     if (!hasLoaded) {
       return (
         <Animated.View style={tailwind.style('items-center justify-center py-6')}>
@@ -67,6 +105,7 @@ export const ContactPreviousConversations = (props: ContactPreviousConversations
               />
             ))
           )}
+          {hasFailed ? retryRow : null}
         </Animated.View>
       </Animated.View>
     );

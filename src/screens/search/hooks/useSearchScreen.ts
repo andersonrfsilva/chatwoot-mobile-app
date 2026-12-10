@@ -65,6 +65,10 @@ export function useSearchScreen() {
   }, [accountId]);
 
   const debouncedSearchRef = useRef<ReturnType<typeof debounce> | null>(null);
+  // Text typed but not yet dispatched; survives a blur that cancels the debounce timer.
+  const pendingTextRef = useRef<string | null>(null);
+  // `${query}:${page}` of the load-more request in flight per section (dedupes end-reached bursts).
+  const loadMoreRef = useRef<Partial<Record<SearchSectionType, string>>>({});
   const inFlightSearchesRef = useRef<{ abort: () => void }[]>([]);
 
   const cancelInFlightSearches = useCallback(() => {
@@ -72,10 +76,14 @@ export function useSearchScreen() {
     inFlightSearchesRef.current = [];
   }, []);
 
+  const runSearchRef = useRef<(searchQuery: string) => void>(() => {});
+
   useEffect(() => {
-    debouncedSearchRef.current = debounce((searchQuery: string) => {
+    runSearchRef.current = (searchQuery: string) => {
+      pendingTextRef.current = null;
       const trimmedQuery = searchQuery.trim();
       if (trimmedQuery.length >= 2) {
+        loadMoreRef.current = {};
         cancelInFlightSearches();
         dispatch(setQuery(trimmedQuery));
         dispatch(prepareNewSearch());
@@ -97,7 +105,11 @@ export function useSearchScreen() {
           });
         }
       }
-    }, 500);
+    };
+    debouncedSearchRef.current = debounce(
+      (searchQuery: string) => runSearchRef.current(searchQuery),
+      500,
+    );
 
     return () => {
       if (debouncedSearchRef.current) {
@@ -112,6 +124,7 @@ export function useSearchScreen() {
       const trimmed = text.trim();
 
       if (trimmed.length < 2) {
+        pendingTextRef.current = null;
         if (debouncedSearchRef.current) {
           debouncedSearchRef.current.cancel();
         }
@@ -135,6 +148,7 @@ export function useSearchScreen() {
         // during the 500ms debounce window
         dispatch(setQuery(trimmed));
         dispatch(prepareNewSearch());
+        pendingTextRef.current = text;
         if (debouncedSearchRef.current) {
           debouncedSearchRef.current(text);
         }
@@ -148,6 +162,8 @@ export function useSearchScreen() {
       if (debouncedSearchRef.current) {
         debouncedSearchRef.current.cancel();
       }
+      pendingTextRef.current = null;
+      loadMoreRef.current = {};
       cancelInFlightSearches();
       setSearchText(recentQuery);
       dispatch(setQuery(recentQuery));
@@ -185,6 +201,7 @@ export function useSearchScreen() {
   }, [accountId]);
 
   const handleBackPress = useCallback(() => {
+    pendingTextRef.current = null;
     if (debouncedSearchRef.current) {
       debouncedSearchRef.current.cancel();
     }
@@ -222,6 +239,13 @@ export function useSearchScreen() {
       if (!sectionConfig) {
         return;
       }
+      // `section` is render-time state: a second end-reached before the rerender must not
+      // request the same page again.
+      const requestKey = `${searchQuery}:${nextPage}`;
+      if (loadMoreRef.current[sectionId] === requestKey) {
+        return;
+      }
+      loadMoreRef.current[sectionId] = requestKey;
       const promise = dispatch(
         searchSection({
           sectionId,
@@ -232,6 +256,11 @@ export function useSearchScreen() {
         }),
       );
       inFlightSearchesRef.current.push(promise);
+      promise.finally(() => {
+        if (loadMoreRef.current[sectionId] === requestKey) {
+          delete loadMoreRef.current[sectionId];
+        }
+      });
     },
     [searchQuery, sectionData, dispatch],
   );
@@ -347,15 +376,25 @@ export function useSearchScreen() {
     return searchText.trim().length < 2 && recentSearches.length > 0;
   }, [searchText, recentSearches.length]);
 
-  // Cancel in-flight search requests when navigating away from the search screen
+  // Cancel in-flight search requests when navigating away from the search screen, and resume a
+  // search whose debounce was cancelled by the blur before it ever ran.
   useEffect(() => {
-    const unsubscribe = navigation.addListener('blur', () => {
+    const unsubscribeBlur = navigation.addListener('blur', () => {
       if (debouncedSearchRef.current) {
         debouncedSearchRef.current.cancel();
       }
       cancelInFlightSearches();
     });
-    return unsubscribe;
+    const unsubscribeFocus = navigation.addListener('focus', () => {
+      const pendingText = pendingTextRef.current;
+      if (pendingText !== null) {
+        runSearchRef.current(pendingText);
+      }
+    });
+    return () => {
+      unsubscribeBlur();
+      unsubscribeFocus();
+    };
   }, [navigation, cancelInFlightSearches]);
 
   useEffect(() => {

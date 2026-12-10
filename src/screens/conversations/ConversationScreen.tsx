@@ -2,7 +2,6 @@ import { useTailwind } from '@/theme/useTailwind';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, RefreshControl, StatusBar } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
-import actionCableConnector from '@/utils/actionCable';
 import Animated, { LinearTransition, SharedValue } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { SplitView } from '@/navigation/split/SplitView';
@@ -49,6 +48,8 @@ import {
   getFilteredConversations,
 } from '@/store/conversation/conversationSelectors';
 import { selectFilters, FilterState } from '@/store/conversation/conversationFilterSlice';
+import { useConversationRecovery } from './hooks/useConversationRecovery';
+import { useConversationPaging } from './hooks/useConversationPaging';
 import { ConversationPayload } from '@/store/conversation/conversationTypes';
 import { clearAllConversations } from '@/store/conversation/conversationSlice';
 import {
@@ -70,6 +71,26 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 const REFRESH_SCREEN_LIST = [SCREENS.CONVERSATION, SCREENS.INBOX, SCREENS.SETTINGS];
 
 const AnimatedFlashList = Animated.createAnimatedComponent(FlashList);
+
+const keyExtractor = (item: unknown) => String((item as Conversation).id);
+
+// Stable component type: defining it inside the list would remount the footer on every render.
+const ListFooter = React.memo(function ListFooter({
+  visible,
+  bottomInset,
+}: {
+  visible: boolean;
+  bottomInset: number;
+}) {
+  const tailwind = useTailwind();
+  if (!visible) return null;
+  return (
+    <Animated.View
+      style={tailwind.style('flex-1 items-center justify-center pt-8', `pb-[${bottomInset}px]`)}>
+      <ActivityIndicator size="small" />
+    </Animated.View>
+  );
+});
 
 type FlashListRenderItemType = {
   item: Conversation;
@@ -95,16 +116,11 @@ const ConversationList = ({
   const tabBarHeight = useTabBarHeight();
   const [appState, setAppState] = useState(AppState.currentState);
   const isFocused = useIsFocused();
-  const refreshRef = useRef<() => void>(() => {});
-  const dirtyRef = useRef(false);
-  const recoveryRef = useRef<{ abort: () => void } | null>(null);
 
   // This is used to prevent the infinite scrolling before the list is ready
   const [isFlashListReady, setFlashListReady] = useState(false);
   // This is used for pull to refresh
   const [isRefreshing, setIsRefreshing] = useState(false);
-  // This is used for pagination
-  const [pageNumber, setPageNumber] = useState(1);
   const userId = useAppSelector(selectUserId);
   const accountId = useAppSelector(selectCurrentUserAccountId);
   const token = useAppSelector(selectPubSubToken);
@@ -124,18 +140,22 @@ const ConversationList = ({
     getFilteredConversations(state, filters, userId),
   );
 
+  // Read through a ref so the renderer keeps its identity when only the list changes.
+  const conversationsRef = useRef(allConversations);
+  conversationsRef.current = allConversations;
+
   const handleRender = useCallback(
     ({ item, index }: FlashListRenderItemType) => {
       return (
         <ConversationItemContainer
           index={index}
           conversationItem={item}
-          nextConversationId={allConversations[index + 1]?.id}
+          nextConversationId={conversationsRef.current[index + 1]?.id}
           openedRowIndex={openedRowIndex as SharedValue<number | null>}
         />
       );
     },
-    [allConversations, openedRowIndex],
+    [openedRowIndex],
   );
 
   // Reset last active timestamp when the conversation screen is opened
@@ -151,23 +171,13 @@ const ConversationList = ({
   }, [accountId, filters]);
 
   const clearAndFetchConversations = useCallback(async (filters: FilterState) => {
-    setPageNumber(1);
+    resetPaging();
     await dispatch(clearAllConversations());
     await dispatch(clearAllContacts());
     await dispatch(clearAssignableAgents());
-    fetchConversations(filters);
+    await fetchConversations(filters);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  const ListFooterComponent = () => {
-    if (isAllConversationsFetched || !isFlashListReady) return null;
-    return (
-      <Animated.View
-        style={tailwind.style('flex-1 items-center justify-center pt-8', `pb-[${tabBarHeight}px]`)}>
-        <ActivityIndicator size="small" />
-      </Animated.View>
-    );
-  };
 
   const handleRefresh = useCallback(() => {
     setFlashListReady(false);
@@ -177,9 +187,45 @@ const ConversationList = ({
     });
   }, [clearAndFetchConversations, filters]);
 
-  const checkAppStateAndFetchConversations = useCallback(async () => {
-    refreshRef.current();
-  }, []);
+  // Resolves when the HTTP request settles; true when it succeeded.
+  const fetchConversations = useCallback(
+    async (filters: FilterState, page: number = 1) => {
+      const conversationFilters = {
+        status: filters.status,
+        assigneeType: filters.assignee_type,
+        page: page,
+        sortBy: filters.sort_by,
+        inboxId: parseInt(filters.inbox_id),
+      } as ConversationPayload;
+
+      const result = await dispatch(conversationActions.fetchConversations(conversationFilters));
+      return conversationActions.fetchConversations.fulfilled.match(result);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
+  const requestRecovery = useConversationRecovery({
+    isFocused,
+    scopeKey: JSON.stringify([accountId, userId, token, socketUrl, filters]),
+    start: () => {
+      const request = dispatch(
+        conversationActions.fetchConversations({
+          status: filters.status,
+          assigneeType: filters.assignee_type,
+          page: 1,
+          sortBy: filters.sort_by,
+          inboxId: parseInt(filters.inbox_id),
+          recovery: true,
+        }),
+      );
+      return request;
+    },
+  });
+
+  const { reset: resetPaging, loadMore } = useConversationPaging((page: number) =>
+    fetchConversations(filters, page),
+  );
 
   // Update conversations when app comes to foreground from background
   useEffect(() => {
@@ -187,7 +233,7 @@ const ConversationList = ({
       if (appState.match(/inactive|background/) && nextAppState === 'active') {
         const routeName = getCurrentRouteName();
         if (routeName && REFRESH_SCREEN_LIST.includes(routeName)) {
-          checkAppStateAndFetchConversations();
+          requestRecovery();
         }
       }
 
@@ -202,71 +248,13 @@ const ConversationList = ({
     return () => {
       appStateListener?.remove();
     };
-  }, [appState, checkAppStateAndFetchConversations, clearAndFetchConversations, filters]);
-
-  const fetchConversations = useCallback(
-    async (filters: FilterState, page: number = 1) => {
-      const conversationFilters = {
-        status: filters.status,
-        assigneeType: filters.assignee_type,
-        page: page,
-        sortBy: filters.sort_by,
-        inboxId: parseInt(filters.inbox_id),
-      } as ConversationPayload;
-
-      dispatch(conversationActions.fetchConversations(conversationFilters));
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
-  );
-
-  useEffect(() => {
-    let active = true;
-    const refresh = async () => {
-      if (!active || recoveryRef.current) return;
-      dirtyRef.current = false;
-      const request = dispatch(
-        conversationActions.fetchConversations({
-          status: filters.status,
-          assigneeType: filters.assignee_type,
-          page: 1,
-          sortBy: filters.sort_by,
-          inboxId: parseInt(filters.inbox_id),
-          recovery: true,
-        }),
-      );
-      recoveryRef.current = request;
-      await request;
-      if (recoveryRef.current === request) recoveryRef.current = null;
-      if (active && dirtyRef.current && isFocused) refresh();
-    };
-    refreshRef.current = () => {
-      if (recoveryRef.current) return;
-      dirtyRef.current = true;
-      if (isFocused) refresh();
-    };
-    const unsubscribe = actionCableConnector.subscribeToReconnect(refreshRef.current);
-    if (isFocused && dirtyRef.current) refresh();
-    return () => {
-      active = false;
-      unsubscribe();
-      recoveryRef.current?.abort();
-      recoveryRef.current = null;
-      refreshRef.current = () => {};
-    };
-  }, [accountId, userId, token, socketUrl, dispatch, filters, isFocused]);
-
-  const onChangePageNumber = () => {
-    const nextPageNumber = pageNumber + 1;
-    setPageNumber(nextPageNumber);
-    fetchConversations(filters, nextPageNumber);
-  };
+  }, [appState, requestRecovery]);
 
   const handleOnEndReached = () => {
     const shouldLoadMoreConversations =
       isFlashListReady && !isAllConversationsFetched && !isConversationsLoading;
     if (shouldLoadMoreConversations) {
-      onChangePageNumber();
+      loadMore();
     }
   };
 
@@ -341,7 +329,13 @@ const ConversationList = ({
         onScrollBeginDrag={handleScrollBeginDrag}
         onEndReached={handleOnEndReached}
         onEndReachedThreshold={0.5}
-        ListFooterComponent={ListFooterComponent}
+        keyExtractor={keyExtractor}
+        ListFooterComponent={
+          <ListFooter
+            visible={!isAllConversationsFetched && isFlashListReady}
+            bottomInset={tabBarHeight}
+          />
+        }
         // eslint-disable-next-line @typescript-eslint/ban-ts-comment
         // @ts-ignore
         renderItem={handleRender}

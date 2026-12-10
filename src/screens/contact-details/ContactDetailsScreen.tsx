@@ -36,6 +36,7 @@ import { useAppDispatch, useAppSelector } from '@/hooks';
 import { contactLabelActions } from '@/store/contact/contactLabelActions';
 import { contactConversationActions } from '@/store/contact/contactConversationActions';
 import { getContactCustomAttributes } from '@/store/custom-attribute/customAttributeSlice';
+import { selectCurrentUserAccountId } from '@/store/auth/authSelectors';
 import { selectContactById } from '@/store/contact/contactSelectors';
 import { selectContactLabelsByContactId } from '@/store/contact/contactLabelSlice';
 import i18n from '@/i18n';
@@ -182,13 +183,16 @@ const ContactDetailsScreen = (props: ContactDetailsScreenProps) => {
     contactId ? selectContactLabelsByContactId(contactId)(state) : [],
   );
 
+  const accountId = useAppSelector(selectCurrentUserAccountId);
+
+  // The contact ID can resolve after mount (cold route, conversation loaded later) and a
+  // tablet pane is reused across contacts, so refetch whenever contact or account changes.
   useEffect(() => {
     if (contactId) {
       dispatch(contactLabelActions.getContactLabels({ contactId }));
       dispatch(contactConversationActions.getContactConversations({ contactId }));
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [contactId, accountId, dispatch]);
 
   const socialMediaDetails = allSocialMediaProfiles
     .filter(profile => socialMediaProfiles?.[profile.key as keyof typeof socialMediaProfiles])
