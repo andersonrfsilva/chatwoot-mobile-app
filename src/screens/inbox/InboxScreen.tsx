@@ -1,6 +1,6 @@
 import { useTailwind } from '@/theme/useTailwind';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, RefreshControl, StatusBar } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, RefreshControl, StatusBar } from 'react-native';
 import Animated, { SharedValue } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { SplitView } from '@/navigation/split/SplitView';
@@ -20,6 +20,8 @@ import { notificationActions } from '@/store/notification/notificationAction';
 import {
   selectIsAllNotificationsFetched,
   selectIsLoadingNotifications,
+  selectNotificationsCurrentPage,
+  selectNotificationsError,
   getFilteredNotifications,
   selectClearReadPending,
   selectNotificationsReloadToken,
@@ -41,6 +43,23 @@ import { useInboxRevalidation } from './useInboxRevalidation';
 
 const AnimatedFlashlist = Animated.createAnimatedComponent(FlashList<Notification>);
 
+const keyExtractor = (item: Notification) => String(item.id);
+
+// Defined at module level so FlashList keeps one footer type across parent renders.
+const InboxListFooter = React.memo(
+  ({ visible, bottomInset }: { visible: boolean; bottomInset: number }) => {
+    const tailwind = useTailwind();
+    if (!visible) return null;
+    return (
+      <Animated.View
+        style={tailwind.style('flex-1 items-center justify-center pt-8', `pb-[${bottomInset}px]`)}>
+        <ActivityIndicator size="small" />
+      </Animated.View>
+    );
+  },
+);
+InboxListFooter.displayName = 'InboxListFooter';
+
 type OverlayListProps = {
   overlayHeaderHeight?: number;
   splitEmpty?: boolean;
@@ -57,13 +76,13 @@ const InboxList = ({
 }: OverlayListProps) => {
   const tailwind = useTailwind();
   const tabBarHeight = useTabBarHeight();
-  const [pageNumber, setPageNumber] = useState(1);
-
-  const [isFlashListReady, setFlashListReady] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const isNotificationsLoading = useAppSelector(selectIsLoadingNotifications);
   const isAllNotificationsFetched = useAppSelector(selectIsAllNotificationsFetched);
+  const currentPage = useAppSelector(selectNotificationsCurrentPage);
+  const fetchError = useAppSelector(selectNotificationsError);
   const sortOrder = useAppSelector(selectSortOrder);
   const accountId = useAppSelector(selectCurrentUserAccountId);
 
@@ -74,6 +93,7 @@ const InboxList = ({
 
   const previousSortOrder = useRef(sortOrder);
   const pendingFetch = useRef<{
+    kind: 'reset' | 'refresh' | 'reconcile' | 'more';
     accountId: typeof accountId;
     sortOrder: InboxSortTypes;
     request: Promise<unknown>;
@@ -89,31 +109,26 @@ const InboxList = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sortOrder]);
 
-  // eslint-disable-next-line react/display-name
-  const ListFooterComponent = React.memo(() => {
-    if (isAllNotificationsFetched || !isFlashListReady) return null;
-    return (
-      <Animated.View
-        style={tailwind.style('flex-1 items-center justify-center pt-8', `pb-[${tabBarHeight}px]`)}>
-        <ActivityIndicator size="small" />
-      </Animated.View>
-    );
-  });
-
   // Refetch when the active account changes.
   useEffect(() => {
     clearAndFetchNotifications(sortOrder);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accountId]);
 
-  const clearAndFetchNotifications = useCallback(
-    (sortOrder: InboxSortTypes) => {
-      setPageNumber(1);
-      dispatch(resetNotifications());
+  const fetchNotifications = useCallback(
+    (
+      kind: 'reset' | 'refresh' | 'reconcile' | 'more',
+      sortOrder: InboxSortTypes,
+      page: number = 1,
+    ) => {
       const request = dispatch(
-        notificationActions.fetchNotifications({ page: 1, sort_order: sortOrder }),
+        notificationActions.fetchNotifications({
+          page,
+          sort_order: sortOrder,
+          reconcile: kind === 'reconcile',
+        }),
       );
-      pendingFetch.current = { accountId, sortOrder, request };
+      pendingFetch.current = { kind, accountId, sortOrder, request };
       void request.finally(() => {
         if (pendingFetch.current?.request === request) pendingFetch.current = null;
       });
@@ -122,31 +137,40 @@ const InboxList = ({
     [accountId, dispatch],
   );
 
-  const fetchNotifications = useCallback(
-    (sortOrder: InboxSortTypes, page: number = 1, reconcile = false) =>
-      dispatch(notificationActions.fetchNotifications({ page, sort_order: sortOrder, reconcile })),
-    [dispatch],
+  // New account or sort order: the rows on screen belong to another query, so drop them.
+  const clearAndFetchNotifications = useCallback(
+    (sortOrder: InboxSortTypes) => {
+      dispatch(resetNotifications());
+      return fetchNotifications('reset', sortOrder);
+    },
+    [dispatch, fetchNotifications],
+  );
+
+  // Same query: keep the rows on screen so a failed refresh never looks like an empty inbox.
+  const refreshNotifications = useCallback(
+    (sortOrder: InboxSortTypes) => fetchNotifications('refresh', sortOrder),
+    [fetchNotifications],
   );
 
   const revalidateNotifications = useCallback(() => {
     const pending = pendingFetch.current;
     if (pending && pending.accountId === accountId && pending.sortOrder === sortOrder) {
+      // A page in flight cannot be replaced; reconcile once it lands.
+      if (pending.kind === 'more') void pending.request.finally(() => revalidateRef.current());
       return;
     }
-    const request = fetchNotifications(sortOrder, 1, true);
-    pendingFetch.current = { accountId, sortOrder, request };
-    void request.finally(() => {
-      if (pendingFetch.current?.request === request) pendingFetch.current = null;
-    });
+    fetchNotifications('reconcile', sortOrder);
   }, [accountId, fetchNotifications, sortOrder]);
+  const revalidateRef = useRef(revalidateNotifications);
+  revalidateRef.current = revalidateNotifications;
   useInboxRevalidation(revalidateNotifications);
 
-  // Offset pagination shifts after a bulk clear: reload page 1 once the server state has flipped.
+  // Offset pagination shifts after a bulk change: reload page 1 once the server state has flipped.
   const previousReloadToken = useRef(reloadToken);
   useEffect(() => {
     if (previousReloadToken.current === reloadToken) return;
     previousReloadToken.current = reloadToken;
-    clearAndFetchNotifications(sortOrder);
+    refreshNotifications(sortOrder);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reloadToken]);
 
@@ -157,50 +181,40 @@ const InboxList = ({
     return () => clearTimeout(timer);
   }, [clearReadPending, dispatch]);
 
-  const onChangePageNumber = () => {
-    const nextPageNumber = pageNumber + 1;
-    setPageNumber(nextPageNumber);
-    fetchNotifications(sortOrder, nextPageNumber);
-  };
-
   const handleOnEndReached = () => {
-    const shouldLoadMoreConversations =
-      isFlashListReady &&
-      !isAllNotificationsFetched &&
-      !isNotificationsLoading &&
-      !clearReadPending;
-    if (shouldLoadMoreConversations) {
-      onChangePageNumber();
-    }
+    const shouldLoadMore =
+      !isAllNotificationsFetched && !isNotificationsLoading && !isLoadingMore && !clearReadPending;
+    if (!shouldLoadMore) return;
+    // The store advances the page only when the response is accepted.
+    const request = fetchNotifications('more', sortOrder, Number(currentPage) + 1);
+    setIsLoadingMore(true);
+    void request.finally(() => setIsLoadingMore(false));
   };
 
   const handleRefresh = useCallback(() => {
-    setFlashListReady(false);
     setIsRefreshing(true);
-    clearAndFetchNotifications(sortOrder).finally(() => {
+    refreshNotifications(sortOrder).finally(() => {
       setIsRefreshing(false);
     });
-  }, [clearAndFetchNotifications, sortOrder]);
+  }, [refreshNotifications, sortOrder]);
 
   const { openedRowIndex } = useInboxListStateContext();
 
-  const handleRender: ListRenderItem<Notification> = ({ item, index }) => {
-    return (
+  const handleRender: ListRenderItem<Notification> = useCallback(
+    ({ item, index }) => (
       <InboxItemContainer
         item={item}
         index={index}
         nextConversationId={notifications[index + 1]?.primaryActor?.id}
         openedRowIndex={openedRowIndex as SharedValue<number | null>}
       />
-    );
-  };
+    ),
+    [notifications, openedRowIndex],
+  );
 
   const handleScrollBeginDrag = useCallback(() => {
     openedRowIndex.value = -1;
-    if (!isFlashListReady) {
-      setFlashListReady(true);
-    }
-  }, [isFlashListReady, openedRowIndex]);
+  }, [openedRowIndex]);
 
   const shouldShowEmptyLoader = isNotificationsLoading && notifications.length === 0;
 
@@ -225,7 +239,21 @@ const InboxList = ({
           'flex-1 items-center justify-center',
           `pb-[${tabBarHeight}px]`,
         )}>
-        {splitEmpty ? (
+        {fetchError ? (
+          <>
+            <Animated.Text style={tailwind.style('text-md tracking-[0.32px] text-gray-800')}>
+              {i18n.t('NOTIFICATION.FETCH_ERROR')}
+            </Animated.Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={handleRefresh}
+              style={tailwind.style('mt-4 px-4 py-2')}>
+              <Animated.Text style={tailwind.style('text-md font-medium text-blue-800')}>
+                {i18n.t('NOTIFICATION.RETRY')}
+              </Animated.Text>
+            </Pressable>
+          </>
+        ) : splitEmpty ? (
           <SplitEmptyState message={i18n.t('NOTIFICATION.EMPTY')} />
         ) : (
           <>
@@ -263,10 +291,11 @@ const InboxList = ({
         scrollIndicatorInsets={overlayHeaderHeight ? { top: overlayHeaderHeight } : undefined}
         showsVerticalScrollIndicator={false}
         data={notifications}
+        keyExtractor={keyExtractor}
         onScrollBeginDrag={handleScrollBeginDrag}
         onEndReached={handleOnEndReached}
         onEndReachedThreshold={0.5}
-        ListFooterComponent={ListFooterComponent}
+        ListFooterComponent={<InboxListFooter visible={isLoadingMore} bottomInset={tabBarHeight} />}
         renderItem={handleRender}
         contentContainerStyle={tailwind.style(`pb-[${tabBarHeight - 1}px]`)}
       />

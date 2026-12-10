@@ -12,6 +12,7 @@ export const repairPersistedNotifications = <
       generation: 0,
       versions: {},
       requests: {},
+      bulkRequests: {},
       clearReadPending: false,
       reloadToken: 0,
       fetchRequest: undefined,

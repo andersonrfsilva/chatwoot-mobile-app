@@ -493,6 +493,8 @@
     "HEADER_TITLE": "Notifications",
     "INBOX": "Inbox",
     "EMPTY": "No notifications yet.",
+    "FETCH_ERROR": "Could not load notifications.",
+    "RETRY": "Try again",
     "EMPTY_MORE_TEXT": "Once you start receiving notifications, they'll appear here.",
     "ALL_NOTIFICATION_LOADED": "All notifications loaded",
     "MARK_ALL": "Mark all as read",

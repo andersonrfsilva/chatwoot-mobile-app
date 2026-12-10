@@ -22,12 +22,12 @@ export class NotificationService {
     };
   }
 
-  static async markAllAsRead(): Promise<void> {
-    await apiService.post(`notifications/read_all`);
+  static async markAllAsRead(config?: AccountScopedRequestConfig): Promise<void> {
+    await apiService.post(`notifications/read_all`, undefined, config);
   }
 
-  static async deleteAllRead(): Promise<void> {
-    await apiService.post('notifications/destroy_all', { type: 'read' });
+  static async deleteAllRead(config?: AccountScopedRequestConfig): Promise<void> {
+    await apiService.post('notifications/destroy_all', { type: 'read' }, config);
   }
 
   static async markOneAsRead(
@@ -37,11 +37,14 @@ export class NotificationService {
     await apiService.put(`notifications/${notificationId}`, undefined, config);
   }
 
-  static async markAsUnread(notificationId: number): Promise<void> {
-    await apiService.post(`notifications/${notificationId}/unread`);
+  static async markAsUnread(
+    notificationId: number,
+    config?: AccountScopedRequestConfig,
+  ): Promise<void> {
+    await apiService.post(`notifications/${notificationId}/unread`, undefined, config);
   }
 
-  static async delete(notificationId: number): Promise<void> {
-    await apiService.delete(`notifications/${notificationId}`);
+  static async delete(notificationId: number, config?: AccountScopedRequestConfig): Promise<void> {
+    await apiService.delete(`notifications/${notificationId}`, config);
   }
 }

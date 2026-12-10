@@ -35,13 +35,20 @@ function loaded() {
 test('service posts destroy_all with type read', async () => {
   const post = jest.spyOn(apiService, 'post').mockResolvedValue({} as never);
   await NotificationService.deleteAllRead();
-  expect(post).toHaveBeenCalledWith('notifications/destroy_all', { type: 'read' });
+  expect(post).toHaveBeenCalledWith('notifications/destroy_all', { type: 'read' }, undefined);
   post.mockRestore();
 });
 
 test('thunk rejects when the service fails', async () => {
   jest.spyOn(NotificationService, 'deleteAllRead').mockRejectedValue(new Error('offline'));
-  const result = await notificationActions.deleteAllRead()(jest.fn(), jest.fn(), undefined);
+  const headers = { uid: 'u', client: 'c', 'access-token': 't' };
+  const getState = () =>
+    ({
+      auth: { user: { id: 1, account_id: 2 }, headers },
+      settings: { installationUrl: 'https://example.test' },
+      notifications: { generation: 0, requests: {}, versions: {} },
+    }) as never;
+  const result = await notificationActions.deleteAllRead()(jest.fn(), getState, undefined);
   expect(notificationActions.deleteAllRead.rejected.match(result)).toBe(true);
 });
 
