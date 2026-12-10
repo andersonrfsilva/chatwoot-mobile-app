@@ -200,13 +200,19 @@ const MessageWrapper = ({
     : shouldGroupWithPrevious && orientation === ORIENTATION.LEFT && (!compact || shouldShowAvatar);
   const isRight = orientation === ORIENTATION.RIGHT;
   const isCompactBubble = compact && !item.private && variant === MESSAGE_VARIANTS.AGENT;
+  // Outgoing on the left means another agent replied; tint it so it is not mistaken for the contact.
+  const isOtherAgent = !isRight && item.messageType === MESSAGE_TYPES.OUTGOING;
   const compactBubbleClass = tailwind.isDark
     ? isRight
       ? 'bg-[#005C4B]'
-      : 'bg-[#202C33]'
+      : isOtherAgent
+        ? 'bg-[#1D3A57]'
+        : 'bg-[#202C33]'
     : isRight
       ? 'bg-[#D9FDD3]'
-      : variantBaseMap[MESSAGE_VARIANTS.AGENT];
+      : isOtherAgent
+        ? 'bg-[#DCEBFF]'
+        : variantBaseMap[MESSAGE_VARIANTS.AGENT];
   const bubbleClass = isCompactBubble
     ? compactBubbleClass
     : tailwind.isDark
