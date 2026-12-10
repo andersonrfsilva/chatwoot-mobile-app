@@ -6,6 +6,9 @@ import { PreviousConversationItem } from '../PreviousConversationItem';
 import type { Conversation } from '@/types';
 
 let mockRecords: Record<number, Conversation[]> = {};
+let mockFailed: Record<number, boolean> = {};
+const mockDispatch = jest.fn();
+const mockGetContactConversations = jest.fn((payload: unknown) => ({ type: 'get', payload }));
 
 jest.mock('react-native-reanimated', () => {
   const { View, Text } = jest.requireActual('react-native');
@@ -14,7 +17,13 @@ jest.mock('react-native-reanimated', () => {
 jest.mock('@/theme/useTailwind', () => ({ useTailwind: () => ({ style: () => ({}) }) }));
 jest.mock('@/hooks', () => ({
   useAppSelector: (selector: (state: unknown) => unknown) =>
-    selector({ contactConversations: { records: mockRecords } }),
+    selector({ contactConversations: { records: mockRecords, failed: mockFailed } }),
+  useAppDispatch: () => mockDispatch,
+}));
+jest.mock('@/store/contact/contactConversationActions', () => ({
+  contactConversationActions: {
+    getContactConversations: (payload: unknown) => mockGetContactConversations(payload),
+  },
 }));
 jest.mock('@/navigation/split/SplitViewContext', () => ({ useIsInDetailPane: () => false }));
 jest.mock('@/utils', () => ({
@@ -29,6 +38,11 @@ jest.mock('../PreviousConversationItem', () => ({
 const conversation = (id: number, hasMessage = true) =>
   ({ id, messages: hasMessage ? [{ id: id * 10 }] : [] }) as unknown as Conversation;
 
+const retryButtons = (root: TestRenderer.ReactTestInstance) =>
+  root.findAll(
+    node => node.props.accessibilityRole === 'button' && typeof node.props.onPress === 'function',
+  );
+
 const render = () => {
   let renderer!: TestRenderer.ReactTestRenderer;
   act(() => {
@@ -40,6 +54,30 @@ const render = () => {
 };
 
 describe('ContactPreviousConversations', () => {
+  beforeEach(() => {
+    mockFailed = {};
+    mockDispatch.mockClear();
+  });
+
+  it('shows an error with retry, not the empty state, when the first fetch failed', () => {
+    mockRecords = {};
+    mockFailed = { 218: true };
+    const root = render();
+    expect(root.findAllByType(ActivityIndicator)).toHaveLength(0);
+    expect(root.findAllByProps({ children: 'CONTACT_CONVERSATIONS.EMPTY' })).toHaveLength(0);
+    act(() => retryButtons(root)[0].props.onPress());
+    expect(mockGetContactConversations).toHaveBeenCalledWith({ contactId: 218 });
+    expect(mockDispatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps previously loaded history visible when a refresh failed', () => {
+    mockRecords = { 218: [conversation(229)] };
+    mockFailed = { 218: true };
+    const root = render();
+    expect(root.findAllByType(PreviousConversationItem)).toHaveLength(1);
+    expect(retryButtons(root)).toHaveLength(1);
+  });
+
   it('shows a loader until the contact conversations are fetched', () => {
     mockRecords = {};
     const root = render();
