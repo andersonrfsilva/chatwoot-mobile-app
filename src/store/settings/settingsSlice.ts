@@ -18,6 +18,7 @@ interface SettingsState {
   theme: Theme;
   version: string;
   pushToken: string;
+  compactChat: boolean;
 }
 const initialState: SettingsState = {
   baseUrl: 'app.chatwoot.com',
@@ -41,6 +42,7 @@ const initialState: SettingsState = {
   theme: 'system',
   version: '',
   pushToken: '',
+  compactChat: false,
 };
 export const settingsSlice = createSlice({
   name: 'settings',
@@ -55,6 +57,9 @@ export const settingsSlice = createSlice({
     },
     setTheme: (state, action: PayloadAction<Theme>) => {
       state.theme = action.payload;
+    },
+    setCompactChat: (state, action: PayloadAction<boolean>) => {
+      state.compactChat = action.payload;
     },
     setLocale: (state, action) => {
       state.localeValue = action.payload;
@@ -105,5 +110,6 @@ export const settingsSlice = createSlice({
       });
   },
 });
-export const { resetSettings, setLocale, setTheme, setPushToken } = settingsSlice.actions;
+export const { resetSettings, setLocale, setTheme, setPushToken, setCompactChat } =
+  settingsSlice.actions;
 export default settingsSlice.reducer;

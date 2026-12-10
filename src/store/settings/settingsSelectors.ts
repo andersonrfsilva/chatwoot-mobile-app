@@ -33,6 +33,11 @@ export const selectWebSocketUrl = createSelector(selectSettings, settings => set
 
 export const selectTheme = createSelector(selectSettings, settings => settings.theme);
 
+export const selectCompactChat = createSelector(
+  selectSettings,
+  settings => settings.compactChat === true,
+);
+
 export const selectIsChatwootCloud = createSelector(selectSettings, settings =>
   settings.installationUrl.includes('app.chatwoot.com'),
 );

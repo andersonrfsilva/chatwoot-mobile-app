@@ -19,6 +19,8 @@ import { LastActivityTime } from './LastActivityTime';
 import { SLA, SLAEvent } from '@/types/common/SLA';
 import { Inbox } from '@/types/Inbox';
 import { TypingMessage } from './TypingMessage';
+import { useAppSelector } from '@/hooks';
+import { selectCompactChat } from '@/store/settings/settingsSelectors';
 import { IOS_LIST_TEXT, useIOSListText } from '@/utils';
 import { useIsRowSelected } from '@/navigation/split/SelectedRowBackground';
 
@@ -80,7 +82,9 @@ export const ConversationItemDetailContent = memo((props: ConversationDetailSubC
 
   const hasPriority = priority !== null;
 
-  const hasLabels = labels.length > 0;
+  const compact = useAppSelector(selectCompactChat);
+
+  const hasLabels = !compact && labels.length > 0;
 
   // A conversation can carry a policy id without the applied SLA record being
   // serialised, so the record itself gates the indicator.
@@ -117,9 +121,11 @@ export const ConversationItemDetailContent = memo((props: ConversationDetailSubC
             )}>
             {senderName}
           </Text>
-          <NativeView style={tailwind.style('flex-shrink-0')}>
-            <ConversationId id={conversationId} />
-          </NativeView>
+          {!compact && (
+            <NativeView style={tailwind.style('flex-shrink-0')}>
+              <ConversationId id={conversationId} />
+            </NativeView>
+          )}
         </AnimatedNativeView>
         <AnimatedNativeView
           style={tailwind.style('flex flex-row flex-shrink-0 items-center gap-2')}>
@@ -171,7 +177,7 @@ export const ConversationItemDetailContent = memo((props: ConversationDetailSubC
               {hasLabels && <LabelIndicator labels={labels} allLabels={allLabels} />}
             </AnimatedNativeView>
 
-            {assignee ? (
+            {assignee && !compact ? (
               <AnimatedNativeView>
                 <Avatar
                   size="sm"
@@ -191,7 +197,7 @@ export const ConversationItemDetailContent = memo((props: ConversationDetailSubC
           )}
 
           <AnimatedNativeView style={tailwind.style('flex flex-row items-end gap-1')}>
-            {assignee ? (
+            {assignee && !compact ? (
               <NativeView style={tailwind.style(unreadCount >= 1 ? 'pr-1' : '')}>
                 <Avatar
                   size="sm"

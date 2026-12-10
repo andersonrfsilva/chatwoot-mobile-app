@@ -38,7 +38,7 @@ import {
 } from '@/components-next';
 import { AppearancePicker } from './components/AppearancePicker';
 import { Theme } from '@/types/common/Theme';
-import { selectTheme } from '@/store/settings/settingsSelectors';
+import { selectCompactChat, selectTheme } from '@/store/settings/settingsSelectors';
 import { SheetRef } from '@/components-next/common/sheet/Sheet';
 import { Sheet } from '@/components-next/common/sheet/Sheet';
 import { UserAvatar } from './components/UserAvatar';
@@ -82,7 +82,7 @@ import {
   selectPushToken,
 } from '@/store/settings/settingsSelectors';
 import { settingsActions } from '@/store/settings/settingsActions';
-import { setLocale } from '@/store/settings/settingsSlice';
+import { setCompactChat, setLocale } from '@/store/settings/settingsSlice';
 
 import AnalyticsHelper from '@/utils/analyticsUtils';
 import { PROFILE_EVENTS } from '@/constants/analyticsEvents';
@@ -111,6 +111,7 @@ const SettingsScreen = () => {
   const tailwind = useTailwind();
   const navigation = useNavigation();
   const appearance = useAppSelector(selectTheme) ?? 'system';
+  const compactChat = useAppSelector(selectCompactChat);
   const appearanceSheetRef = useRef<SheetRef>(null);
   const isSplit = useIsSplitLayout();
   const { width } = useWindowDimensions();
@@ -316,6 +317,12 @@ const SettingsScreen = () => {
       subtitleType: 'light',
       isSelected: isSplit && pane === 'appearance',
       onPressListItem: openPane('appearance', () => appearanceSheetRef.current?.present()),
+    },
+    {
+      title: i18n.t('SETTINGS.COMPACT_CHAT'),
+      icon: <ChatIcon />,
+      checked: compactChat,
+      onPressListItem: () => dispatch(setCompactChat(!compactChat)),
     },
     {
       hasChevron: true,
