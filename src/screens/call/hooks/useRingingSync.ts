@@ -72,7 +72,9 @@ export const useRingingSync = () => {
   // Cross-account rings bypass the account-scoped fetch.
   useEffect(
     () =>
-      onMessage(getMessaging(), async message => {
+      process.env.EXPO_PUBLIC_CHATWOOT_TEST_NO_FCM === '1'
+        ? undefined
+        : onMessage(getMessaging(), async message => {
         const data = message.data as CallPushPayload | undefined;
         if (isCallCancelPush(data) && data?.call_id) {
           const state = store.getState();

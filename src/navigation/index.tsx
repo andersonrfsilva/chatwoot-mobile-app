@@ -35,10 +35,13 @@ import { useAndroidPushRegistration } from '@/hooks/useAndroidPushRegistration';
 import { setUnauthorizedHandler } from '@/services/APIService';
 import { signOut } from '@/store/settings/sessionTeardown';
 
-setBackgroundMessageHandler(getMessaging(), async remoteMessage => {
-  // Native code already handles call pushes.
-  if (isCallPush(remoteMessage.data)) return;
-});
+const firebaseEnabled = process.env.EXPO_PUBLIC_CHATWOOT_TEST_NO_FCM !== '1';
+if (firebaseEnabled) {
+  setBackgroundMessageHandler(getMessaging(), async remoteMessage => {
+    // Native code already handles call pushes.
+    if (isCallPush(remoteMessage.data)) return;
+  });
+}
 
 // An expired session goes through the same cleanup as the sign-out button.
 setUnauthorizedHandler(() => void signOut(getStore().dispatch));
@@ -158,6 +161,7 @@ export const AppNavigationContainer = () => {
       }
 
       // getInitialNotification: When the application is opened from a quit state.
+      if (!firebaseEnabled) return undefined;
       const message = await getInitialNotification(getMessaging());
       return message ? conversationLinkFromFCM(message, getStore().getState()) : undefined;
     },
@@ -178,14 +182,16 @@ export const AppNavigationContainer = () => {
       const subscription = Linking.addEventListener('url', onReceiveURL);
 
       //onNotificationOpenedApp: When the application is running, but in the background.
-      const unsubscribeNotification = onNotificationOpenedApp(getMessaging(), message => {
-        const conversationLink = message && conversationLinkFromFCM(message, getStore().getState());
-        if (conversationLink) listener(conversationLink);
-      });
+      const unsubscribeNotification = firebaseEnabled
+        ? onNotificationOpenedApp(getMessaging(), message => {
+            const conversationLink = message && conversationLinkFromFCM(message, getStore().getState());
+            if (conversationLink) listener(conversationLink);
+          })
+        : undefined;
 
       return () => {
         subscription.remove();
-        unsubscribeNotification();
+        unsubscribeNotification?.();
       };
     },
   };
