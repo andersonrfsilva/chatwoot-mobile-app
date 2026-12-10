@@ -4,6 +4,8 @@
   <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
   <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
   <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
   <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
 
   <application>
@@ -29,6 +31,11 @@
     <service
       android:name="com.chatwoot.calls.CallSessionService"
       android:exported="false" />
+
+    <service
+      android:name="com.chatwoot.calls.LocalNotificationService"
+      android:exported="false"
+      android:foregroundServiceType="dataSync" />
 
     <activity
       android:name="com.chatwoot.calls.CallAnswerActivity"

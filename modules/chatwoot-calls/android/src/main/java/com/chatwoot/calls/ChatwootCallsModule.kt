@@ -85,7 +85,16 @@ class ChatwootCallsModule : Module() {
     Function("setConversationCardSession") { origin: String, recipient: String ->
       ConversationCards.setSession(context.applicationContext, origin, recipient)
     }
-    Function("clearConversationCardSession") { ConversationCards.clearSession(context.applicationContext) }
+    Function("clearConversationCardSession") {
+      LocalNotificationService.stop(context.applicationContext)
+      ConversationCards.clearSession(context.applicationContext)
+    }
+    Function("startLocalNotificationService") { -> LocalNotificationService.start(context.applicationContext) }
+    Function("stopLocalNotificationService") { LocalNotificationService.stop(context.applicationContext) }
+    Function("isLocalNotificationServiceRunning") { -> LocalNotificationService.isRunning() }
+    Function("publishLocalConversationCard") { data: Map<String, String> ->
+      LocalNotificationService.publish(context.applicationContext, data)
+    }
     Function("snapshotConversationCard") { origin: String, recipient: String, account: String, conversation: String ->
       ConversationCards.snapshot(context.applicationContext, origin, recipient, account, conversation)
     }
@@ -267,6 +276,7 @@ class ChatwootCallsModule : Module() {
     }
 
     Function("setSignedIn") { signedIn: Boolean ->
+      if (!signedIn) LocalNotificationService.stop(context.applicationContext)
       CallSession.setSignedIn(context, signedIn)
     }
 

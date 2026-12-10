@@ -33,6 +33,10 @@ declare class ChatwootCallsModule extends NativeModule<ChatwootCallsModuleEvents
   setSignedIn?(signedIn: boolean): void;
   setConversationCardSession?(origin: string, recipient: string): boolean;
   clearConversationCardSession?(): void;
+  startLocalNotificationService?(): boolean;
+  stopLocalNotificationService?(): void;
+  isLocalNotificationServiceRunning?(): boolean;
+  publishLocalConversationCard?(data: Record<string, string>): void;
   snapshotConversationCard?(
     origin: string,
     recipient: string,
