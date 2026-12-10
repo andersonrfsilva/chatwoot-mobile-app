@@ -1,8 +1,10 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
-import { settingsActions } from './settingsActions';
+import { settingsActions, STALE_SESSION } from './settingsActions';
 import * as RootNavigation from '@/utils/navigationUtils';
 import { NotificationSettings } from './settingsTypes';
 import { Theme } from '@/types/common/Theme';
+
+export type PushRegistration = { token: string; userId: number; installationUrl: string };
 
 interface SettingsState {
   baseUrl: string;
@@ -18,6 +20,9 @@ interface SettingsState {
   theme: Theme;
   version: string;
   pushToken: string;
+  // Last push subscription the server confirmed, scoped to who owns it. The slice survives
+  // logout, so the token is only usable for the same user on the same installation.
+  pushRegistration: PushRegistration | null;
   compactChat: boolean;
 }
 const initialState: SettingsState = {
@@ -42,6 +47,7 @@ const initialState: SettingsState = {
   theme: 'system',
   version: '',
   pushToken: '',
+  pushRegistration: null,
   compactChat: false,
 };
 export const settingsSlice = createSlice({
@@ -50,6 +56,15 @@ export const settingsSlice = createSlice({
   reducers: {
     setPushToken: (state, action: PayloadAction<string>) => {
       state.pushToken = action.payload;
+    },
+    setPushRegistration: (state, action: PayloadAction<PushRegistration>) => {
+      state.pushRegistration = action.payload;
+    },
+    clearPushRegistration: state => {
+      state.pushRegistration = null;
+    },
+    resetNotificationSettings: state => {
+      state.notificationSettings = initialState.notificationSettings;
     },
     resetSettings: state => {
       state.uiFlags.isSettingUrl = false;
@@ -103,13 +118,28 @@ export const settingsSlice = createSlice({
       .addCase(settingsActions.saveDeviceDetails.fulfilled, (state, action) => {
         if (action?.payload?.fcmToken) {
           state.pushToken = action.payload.fcmToken;
+          state.pushRegistration = {
+            token: action.payload.fcmToken,
+            userId: action.payload.userId,
+            installationUrl: action.payload.installationUrl,
+          };
         }
       })
       .addCase(settingsActions.saveDeviceDetails.rejected, (state, action) => {
+        // A result for a previous session must not touch the current token.
+        if (action.payload === STALE_SESSION) return;
         state.pushToken = '';
       });
   },
 });
-export const { resetSettings, setLocale, setTheme, setPushToken, setCompactChat } =
-  settingsSlice.actions;
+export const {
+  resetSettings,
+  resetNotificationSettings,
+  setLocale,
+  setTheme,
+  setPushToken,
+  setPushRegistration,
+  clearPushRegistration,
+  setCompactChat,
+} = settingsSlice.actions;
 export default settingsSlice.reducer;

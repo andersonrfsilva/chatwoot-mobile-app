@@ -62,6 +62,7 @@ jest.mock('@/store/settings/settingsActions', () => ({
 }));
 jest.mock('@/store/settings/settingsSlice', () => ({
   setPushToken: (token: string) => ({ type: 'confirmed', token }),
+  setPushRegistration: (registration: unknown) => ({ type: 'registered', registration }),
 }));
 
 const flush = async () => {
@@ -120,6 +121,58 @@ describe('Android push registration', () => {
     mockStateChange('active');
     await flush();
     expect(mockSave.mock.calls.map(call => call[0])).toEqual(['first', 'first']);
+  });
+
+  it('retries once when the foreground transition arrived before the post failed', async () => {
+    let fail!: (error: Error) => void;
+    mockRead = Promise.resolve('first');
+    mockSave
+      .mockReturnValueOnce(new Promise((_, reject) => (fail = reject)))
+      .mockResolvedValueOnce(true);
+    useAndroidPushRegistration();
+    await flush();
+    mockStateChange('background');
+    mockStateChange('active');
+    fail(new Error('offline'));
+    await flush();
+    expect(mockSave.mock.calls.map(call => call[0])).toEqual(['first', 'first']);
+  });
+
+  it('does not retry again after the foreground retry fails too', async () => {
+    mockRead = Promise.resolve('first');
+    let fail!: (error: Error) => void;
+    mockSave
+      .mockReturnValueOnce(new Promise((_, reject) => (fail = reject)))
+      .mockRejectedValue(new Error('offline'));
+    useAndroidPushRegistration();
+    await flush();
+    mockStateChange('background');
+    mockStateChange('active');
+    fail(new Error('offline'));
+    await flush();
+    expect(mockSave).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries a Firebase read that failed after the foreground transition', async () => {
+    let failRead!: (error: Error) => void;
+    mockRead = new Promise((_, reject) => (failRead = reject));
+    useAndroidPushRegistration();
+    mockStateChange('background');
+    mockStateChange('active');
+    mockRead = Promise.resolve('recovered');
+    failRead(new Error('offline'));
+    await flush();
+    expect(mockSave.mock.calls.map(call => call[0])).toEqual(['recovered']);
+  });
+
+  it('records the confirmed token for this user and server', async () => {
+    mockRead = Promise.resolve('first');
+    useAndroidPushRegistration();
+    await flush();
+    expect(mockDispatch).toHaveBeenCalledWith({
+      type: 'registered',
+      registration: { token: 'first', userId: 1, installationUrl: 'https://test/' },
+    });
   });
 
   it('serializes posts and sends only the latest rotation', async () => {

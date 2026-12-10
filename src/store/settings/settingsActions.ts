@@ -1,5 +1,6 @@
 import { createAsyncThunk } from '@reduxjs/toolkit';
 import * as Sentry from '@sentry/react-native';
+import axios from 'axios';
 
 import { getMessaging, getToken } from '@react-native-firebase/messaging';
 import {
@@ -28,6 +29,40 @@ import { showToast } from '@/utils/toastUtils';
 import { isUnactionablePushError } from '@/utils/sentryUtils';
 import { getStore } from '@/store/storeAccessor';
 import { setConversationCardSession } from '@/services/voice/chatwootCalls';
+
+export const STALE_SESSION = 'stale-session';
+
+// Binds a registration to the session that started it. A late result for a previous session
+// must neither reach the server under new credentials nor change the stored token.
+export const captureSession = () => {
+  const initial = getStore().getState();
+  const headers = initial.auth.headers;
+  const userId = initial.auth.user?.id;
+  const installationUrl = initial.settings.installationUrl;
+  const current = () => {
+    const state = getStore().getState();
+    return (
+      !!headers &&
+      !!userId &&
+      !!installationUrl &&
+      state.auth.headers === headers &&
+      state.auth.user?.id === userId &&
+      state.settings.installationUrl === installationUrl
+    );
+  };
+  return { userId, installationUrl, current };
+};
+
+// iOS registrations in flight. Sign-out waits for them so its DELETE never races their POST.
+const iosRegistrations = new Set<Promise<unknown>>();
+const track = <T>(work: Promise<T>) => {
+  iosRegistrations.add(work);
+  const done = () => iosRegistrations.delete(work);
+  work.then(done, done);
+  return work;
+};
+export const settleIosRegistrations = () =>
+  Promise.allSettled([...iosRegistrations]).then(() => undefined);
 
 const createSettingsThunk = <TResponse, TPayload>(
   type: string,
@@ -81,7 +116,7 @@ export const saveKnownDeviceToken = async (
     }
   }
   if (!isCurrent()) return false;
-  await SettingsService.saveDeviceDetails(pushData, android, android ? isCurrent : undefined);
+  await SettingsService.saveDeviceDetails(pushData, android, isCurrent);
   return true;
 };
 
@@ -135,28 +170,40 @@ export const settingsActions = {
     ({ installationUrl }) => SettingsService.getChatwootVersion(installationUrl),
   ),
 
-  saveDeviceDetails: createAsyncThunk<{ fcmToken: string }, void>(
-    'settings/saveDeviceDetails',
-    async (_, { rejectWithValue }) => {
-      try {
-        const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-        // https://github.com/invertase/react-native-firebase/issues/6893#issuecomment-1427998691
-        // await messaging().registerDeviceForRemoteMessages();
-        await sleep(1000);
-        const fcmToken = await getToken(getMessaging());
+  saveDeviceDetails: createAsyncThunk<
+    { fcmToken: string; userId: number; installationUrl: string },
+    void
+  >('settings/saveDeviceDetails', async (_, { rejectWithValue }) => {
+    const session = captureSession();
+    return track(
+      (async () => {
+        try {
+          if (!session.current()) return rejectWithValue(STALE_SESSION);
+          const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+          // https://github.com/invertase/react-native-firebase/issues/6893#issuecomment-1427998691
+          // await messaging().registerDeviceForRemoteMessages();
+          await sleep(1000);
+          const fcmToken = await getToken(getMessaging());
 
-        await saveKnownDeviceToken(fcmToken, () => true);
-        return { fcmToken };
-      } catch (error) {
-        if (!isUnactionablePushError(error)) {
-          Sentry.captureException(error);
+          const sent = await saveKnownDeviceToken(fcmToken, session.current);
+          if (!sent || !session.current()) return rejectWithValue(STALE_SESSION);
+          return {
+            fcmToken,
+            userId: session.userId as number,
+            installationUrl: session.installationUrl,
+          };
+        } catch (error) {
+          if (!session.current()) return rejectWithValue(STALE_SESSION);
+          if (!isUnactionablePushError(error)) {
+            Sentry.captureException(error);
+          }
+          return rejectWithValue(
+            error instanceof Error ? error.message : 'Error saving device details',
+          );
         }
-        return rejectWithValue(
-          error instanceof Error ? error.message : 'Error saving device details',
-        );
-      }
-    },
-  ),
+      })(),
+    );
+  }),
 
   saveVoipToken: createAsyncThunk<{ voipToken: string | null }, void>(
     'settings/saveVoipToken',
@@ -164,21 +211,31 @@ export const settingsActions = {
       if (!isSystemCallUiAvailable()) return { voipToken: null };
       const voipToken = getVoipToken() ?? null;
       if (!voipToken) return { voipToken: null };
-      const payload: VoipPushPayload = {
-        subscription_type: 'apns_voip',
-        subscription_attributes: {
-          devicePlatform: getSystemName(),
-          push_token: voipToken,
-          device_id: await getUniqueId(),
-        },
-      };
-      await SettingsService.saveVoipToken(payload);
-      return { voipToken };
+      const session = captureSession();
+      return track(
+        (async () => {
+          if (!session.current()) throw new axios.CanceledError('Ignoring previous session');
+          const payload: VoipPushPayload = {
+            subscription_type: 'apns_voip',
+            subscription_attributes: {
+              devicePlatform: getSystemName(),
+              push_token: voipToken,
+              device_id: await getUniqueId(),
+            },
+          };
+          if (!session.current()) throw new axios.CanceledError('Ignoring previous session');
+          await SettingsService.saveVoipToken(payload, session.current);
+          return { voipToken };
+        })(),
+      );
     },
   ),
 
   removeDevice: createSettingsThunk<void, { pushToken: string }>(
     'settings/removeDevice',
-    ({ pushToken }) => SettingsService.removeDevice({ push_token: pushToken }),
+    ({ pushToken }) => {
+      const session = captureSession();
+      return SettingsService.removeDevice({ push_token: pushToken }, session.current);
+    },
   ),
 };
