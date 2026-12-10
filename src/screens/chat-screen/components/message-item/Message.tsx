@@ -206,7 +206,7 @@ const MessageWrapper = ({
     ? isRight
       ? 'bg-[#005C4B]'
       : isOtherAgent
-        ? 'bg-[#1D3A57]'
+        ? 'bg-[#2A6496]'
         : 'bg-[#202C33]'
     : isRight
       ? 'bg-[#D9FDD3]'
