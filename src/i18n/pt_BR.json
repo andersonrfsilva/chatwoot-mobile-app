@@ -361,6 +361,12 @@
     "CONTACT_ATTRIBUTES": "Atributos do contato",
     "VALUE_UNAVAILABLE": "Indisponível"
   },
+  "CONTACT_CONVERSATIONS": {
+    "TITLE": "Conversas anteriores",
+    "EMPTY": "Nenhuma conversa anterior",
+    "ERROR": "Não foi possível carregar as conversas anteriores",
+    "RETRY": "Tentar novamente"
+  },
   "CONVERSATION_PARTICIPANTS": {
     "TITLE": "Participantes",
     "TOTAL_PARTICIPANTS_TEXT": "%{count} pessoas estão participando.",

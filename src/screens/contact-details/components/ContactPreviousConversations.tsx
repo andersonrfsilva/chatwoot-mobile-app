@@ -42,13 +42,11 @@ export const ContactPreviousConversations = (props: ContactPreviousConversations
       style={tailwind.style('items-center justify-center py-4 px-4')}>
       <Animated.Text
         style={tailwind.style('text-base font-inter-420-20 leading-[22px] text-gray-900')}>
-        {i18n.t('CONTACT_CONVERSATIONS.ERROR', {
-          defaultValue: 'Could not load previous conversations',
-        })}
+        {i18n.t('CONTACT_CONVERSATIONS.ERROR')}
       </Animated.Text>
       <Animated.Text
         style={tailwind.style('text-sm font-inter-medium-24 leading-[20px] text-blue-800')}>
-        {i18n.t('CONTACT_CONVERSATIONS.RETRY', { defaultValue: 'Retry' })}
+        {i18n.t('CONTACT_CONVERSATIONS.RETRY')}
       </Animated.Text>
     </Pressable>
   );

@@ -578,7 +578,9 @@
   },
   "CONTACT_CONVERSATIONS": {
     "TITLE": "Previous Conversations",
-    "EMPTY": "No previous conversations"
+    "EMPTY": "No previous conversations",
+    "ERROR": "Could not load previous conversations",
+    "RETRY": "Retry"
   },
   "CONVERSATION_PARTICIPANTS": {
     "TITLE": "Participants",

@@ -47,9 +47,11 @@ const conversationTypingSlice = createSlice({
 
 export const { setTypingUsers, removeTypingUser } = conversationTypingSlice.actions;
 
+const EMPTY_TYPING: TypingUser[] = [];
+
 export const selectTypingUsers = (state: RootState) => state.conversationTyping.records;
 
 export const selectTypingUsersByConversationId = (conversationId: number) =>
-  createSelector(selectTypingUsers, records => records[conversationId] || []);
+  createSelector(selectTypingUsers, records => records[conversationId] || EMPTY_TYPING);
 
 export default conversationTypingSlice.reducer;

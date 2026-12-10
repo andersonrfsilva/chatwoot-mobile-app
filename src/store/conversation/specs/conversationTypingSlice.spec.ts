@@ -134,5 +134,11 @@ describe('conversationTyping reducer', () => {
       const selected = selector(mockState);
       expect(selected).toEqual([]);
     });
+
+    it('selectTypingUsersByConversationId should return a stable reference when nobody is typing', () => {
+      const first = selectTypingUsersByConversationId(999)(mockState);
+      const second = selectTypingUsersByConversationId(998)(mockState);
+      expect(first).toBe(second);
+    });
   });
 });
