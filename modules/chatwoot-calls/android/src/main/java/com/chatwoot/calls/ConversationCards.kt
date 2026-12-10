@@ -8,11 +8,13 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.app.NotificationCompat
 import android.service.notification.StatusBarNotification
+import android.util.Log
 import androidx.core.app.Person
 import org.json.JSONArray
 import org.json.JSONObject
 
 internal object ConversationCards {
+  private const val TAG = "ConversationCards"
   private const val PREFS = "conversation_cards_session"
   private const val TAG_PREFIX = "cw-card:"
   private const val HISTORY = "com.chatwoot.card.history"
@@ -22,23 +24,37 @@ internal object ConversationCards {
     val normalizedOrigin = cardOrigin(origin) ?: return false
     val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     if (prefs.getString("origin", null) != normalizedOrigin || prefs.getString("recipient", null) != recipient) {
+      // Drop the previous identity before visual cleanup so a cleanup failure cannot keep it.
+      if (!prefs.edit().clear().commit()) return false
       clear(context)
     }
     return prefs.edit().putString("origin", normalizedOrigin).putString("recipient", recipient).commit()
   }
 
   @Synchronized fun clearSession(context: Context) {
+    // Identity first: cards must stop being accepted even if notification cleanup fails.
+    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    if (!prefs.edit().clear().commit() && !prefs.edit().clear().commit()) {
+      Log.w(TAG, "card session identity could not be cleared")
+    }
     clear(context)
-    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().commit()
   }
 
   private fun clear(context: Context) {
-    val manager = context.getSystemService(NotificationManager::class.java)
-    manager.activeNotifications.filter { it.tag?.startsWith(TAG_PREFIX) == true }
-      .forEach {
-        it.notification.contentIntent?.cancel()
-        manager.cancel(it.tag, it.id)
-      }
+    try {
+      val manager = context.getSystemService(NotificationManager::class.java)
+      manager.activeNotifications.filter { it.tag?.startsWith(TAG_PREFIX) == true }
+        .forEach {
+          try {
+            it.notification.contentIntent?.cancel()
+            manager.cancel(it.tag, it.id)
+          } catch (e: Exception) {
+            Log.w(TAG, "card notification could not be cleared: ${e.message}")
+          }
+        }
+    } catch (e: Exception) {
+      Log.w(TAG, "card notifications could not be listed: ${e.message}")
+    }
   }
 
   private fun matchesSession(context: Context, origin: String, recipient: String): Boolean {

@@ -38,22 +38,40 @@ const noSubscription = { remove: () => {} };
 
 export const isNativeCallsAvailable = () => ChatwootCallsModule !== null;
 
-export const setConversationCardSession = (origin: string, recipient: string) =>
-  Platform.OS === 'android' &&
-  (ChatwootCallsModule?.setConversationCardSession?.(origin, recipient) ?? false);
-export const clearConversationCardSession = () => {
-  if (Platform.OS === 'android') ChatwootCallsModule?.clearConversationCardSession?.();
+// Card calls run from store subscribers and push setup; a native failure must not escape.
+const guardCards = <T>(name: string, fallback: T, run: () => T): T => {
+  if (Platform.OS !== 'android') return fallback;
+  try {
+    return run();
+  } catch (error) {
+    console.warn(`ChatwootCalls.${name} failed`, error);
+    return fallback;
+  }
 };
+
+export const setConversationCardSession = (origin: string, recipient: string) =>
+  guardCards(
+    'setConversationCardSession',
+    false,
+    () => ChatwootCallsModule?.setConversationCardSession?.(origin, recipient) ?? false,
+  );
+export const clearConversationCardSession = () =>
+  guardCards('clearConversationCardSession', undefined, () =>
+    ChatwootCallsModule?.clearConversationCardSession?.(),
+  );
 export const snapshotConversationCard = (
   origin: string,
   recipient: string,
   account: string,
   conversation: string,
-) =>
-  Platform.OS === 'android'
-    ? (ChatwootCallsModule?.snapshotConversationCard?.(origin, recipient, account, conversation) ??
-      [])
-    : [];
+): string[] =>
+  guardCards(
+    'snapshotConversationCard',
+    [],
+    () =>
+      ChatwootCallsModule?.snapshotConversationCard?.(origin, recipient, account, conversation) ??
+      [],
+  );
 export const pruneConversationCard = (
   origin: string,
   recipient: string,
@@ -61,8 +79,8 @@ export const pruneConversationCard = (
   conversation: string,
   ids: string[],
   seenBefore: number,
-) => {
-  if (Platform.OS === 'android')
+) =>
+  guardCards('pruneConversationCard', undefined, () =>
     ChatwootCallsModule?.pruneConversationCard?.(
       origin,
       recipient,
@@ -70,8 +88,8 @@ export const pruneConversationCard = (
       conversation,
       ids,
       seenBefore,
-    );
-};
+    ),
+  );
 
 // Simulator CallKit ends calls prematurely.
 export const isSystemCallUiAvailable = () =>

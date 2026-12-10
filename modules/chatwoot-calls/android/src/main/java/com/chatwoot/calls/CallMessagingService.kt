@@ -16,7 +16,12 @@ class CallMessagingService : ReactNativeFirebaseMessagingService() {
   override fun onMessageReceived(remoteMessage: RemoteMessage) {
     val data = remoteMessage.data
     if (data["call_id"].isNullOrBlank() && data["cw_card"] == "v1" && remoteMessage.notification == null) {
-      ConversationCards.receive(applicationContext, data)
+      // A card failure must not abort FCM processing.
+      try {
+        ConversationCards.receive(applicationContext, data)
+      } catch (e: Exception) {
+        android.util.Log.w("CallMessagingService", "conversation card dropped: ${e.message}")
+      }
       return
     }
     val callSid = data["call_id"]
