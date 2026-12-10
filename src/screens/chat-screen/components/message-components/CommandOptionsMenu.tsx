@@ -15,7 +15,7 @@ import Animated, { SlideInDown, SlideOutDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAppDispatch, useAppSelector } from '@/hooks';
 import type { AppDispatch } from '@/store';
-import { updateAttachments } from '@/store/conversation/sendMessageSlice';
+import { selectAttachmentsEpoch, updateAttachments } from '@/store/conversation/sendMessageSlice';
 import { useChatWindowContext, useRefsContext } from '@/context';
 import {
   AttachFileIcon,
@@ -33,10 +33,15 @@ import { findFileSize } from '@/utils/fileUtils';
 import { selectConversationById } from '@/store/conversation/conversationSelectors';
 import { selectInboxById } from '@/store/inbox/inboxSelectors';
 
+// The epoch ties a pick to the draft that was open when the picker started.
+const captureAttachmentsEpoch = (dispatch: AppDispatch) =>
+  dispatch((_, getState) => selectAttachmentsEpoch(getState()));
+
 export const handleOpenPhotosLibrary = async (dispatch: AppDispatch) => {
+  const epoch = captureAttachmentsEpoch(dispatch);
   const pickedAssets = await launchImageLibrary({
     quality: 1,
-    selectionLimit: 4,
+    selectionLimit: 1,
     mediaType: 'mixed',
     presentationStyle: 'formSheet',
   });
@@ -63,12 +68,13 @@ export const handleOpenPhotosLibrary = async (dispatch: AppDispatch) => {
     );
   } else {
     if (pickedAssets.assets && pickedAssets.assets?.length > 0) {
-      validateFileAndSetAttachments(dispatch, pickedAssets.assets[0]);
+      validateFileAndSetAttachments(dispatch, pickedAssets.assets[0], epoch);
     }
   }
 };
 
 export const handleLaunchCamera = async (dispatch: AppDispatch) => {
+  const epoch = captureAttachmentsEpoch(dispatch);
   request(Platform.OS === 'ios' ? PERMISSIONS.IOS.CAMERA : PERMISSIONS.ANDROID.CAMERA).then(
     async result => {
       if (RESULTS.BLOCKED === result) {
@@ -100,7 +106,7 @@ export const handleLaunchCamera = async (dispatch: AppDispatch) => {
         } else if (imageResult.errorCode) {
         } else {
           if (imageResult.assets && imageResult.assets?.length > 0) {
-            validateFileAndSetAttachments(dispatch, imageResult.assets[0]);
+            validateFileAndSetAttachments(dispatch, imageResult.assets[0], epoch);
           }
         }
       }
@@ -128,6 +134,7 @@ const mapObject = (originalObject: DocumentPickerResponse): Asset[] => {
 };
 
 export const handleAttachFile = async (dispatch: AppDispatch) => {
+  const epoch = captureAttachmentsEpoch(dispatch);
   try {
     const result = await pick({
       type: [
@@ -147,9 +154,8 @@ export const handleAttachFile = async (dispatch: AppDispatch) => {
       ],
       presentationStyle: 'formSheet',
     });
-    // TODO: Support multiple files
     const file = mapObject(result[0])[0];
-    validateFileAndSetAttachments(dispatch, file);
+    validateFileAndSetAttachments(dispatch, file, epoch);
   } catch (err) {
     if (isErrorWithCode(err) && err.code === documentPickerErrorCodes.OPERATION_CANCELED) {
       // User cancelled the picker
@@ -193,10 +199,14 @@ const TEMPLATES_MENU_OPTION = {
   handlePress: () => {},
 };
 
-export const validateFileAndSetAttachments = async (dispatch: AppDispatch, attachment: Asset) => {
+export const validateFileAndSetAttachments = async (
+  dispatch: AppDispatch,
+  attachment: Asset,
+  epoch: number,
+) => {
   const { fileSize } = attachment;
   if (fileSize !== undefined && findFileSize(fileSize) <= MAXIMUM_FILE_UPLOAD_SIZE) {
-    dispatch(updateAttachments([attachment]));
+    dispatch(updateAttachments({ assets: [attachment], epoch }));
   } else {
     showToast({ message: i18n.t('CONVERSATION.FILE_SIZE_LIMIT') });
   }

@@ -22,3 +22,6 @@ export const selectConversationParticipantsByConversationId = createSelector(
   // collapsed: updates replace the whole set.
   (state, conversationId) => state[conversationId],
 );
+
+export const selectIsParticipantUpdating = (state: RootState, conversationId: number) =>
+  !!state.conversationParticipants.pendingWrites[conversationId];

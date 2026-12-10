@@ -12,7 +12,10 @@ import { useAppDispatch, useAppSelector } from '@/hooks';
 import { selectAssignableParticipantsByInboxId } from '@/store/assignable-agent/assignableAgentSelectors';
 import { selectSelectedConversation } from '@/store/conversation/conversationSelectedSlice';
 import { isAssignableAgentFetching } from '@/store/assignable-agent/assignableAgentSelectors';
-import { isConversationParticipantsFetching } from '@/store/conversation-participant/conversationParticipantSelectors';
+import {
+  isConversationParticipantsFetching,
+  selectIsParticipantUpdating,
+} from '@/store/conversation-participant/conversationParticipantSelectors';
 import { showToast } from '@/utils/toastUtils';
 import i18n from '@/i18n';
 import { CONVERSATION_EVENTS } from '@/constants/analyticsEvents';
@@ -23,14 +26,18 @@ type ParticipantCellProps = {
   value: Agent & { isParticipant: boolean };
   lastItem: boolean;
   onPress: (item: Agent & { isParticipant: boolean }) => void;
+  disabled?: boolean;
 };
 
 const ParticipantCell = (props: ParticipantCellProps) => {
   const tailwind = useTailwind();
-  const { value, lastItem, onPress } = props;
+  const { value, lastItem, onPress, disabled } = props;
 
   return (
-    <Pressable onPress={() => onPress(value)} style={tailwind.style('flex flex-row items-center')}>
+    <Pressable
+      disabled={disabled}
+      onPress={() => onPress(value)}
+      style={tailwind.style('flex flex-row items-center')}>
       <Avatar src={{ uri: value.thumbnail || undefined }} name={value.name ?? ''} size="md" />
       <Animated.View
         style={tailwind.style(
@@ -65,6 +72,9 @@ const ParticipantStack = ({
   const dispatch = useAppDispatch();
 
   const selectedConversation = useAppSelector(selectSelectedConversation);
+  const isUpdating = useAppSelector(state =>
+    selectedConversation ? selectIsParticipantUpdating(state, selectedConversation.id) : false,
+  );
 
   // An update replaces the whole participant set, so building one from an
   // assumed empty list would drop everyone already on the conversation.
@@ -80,7 +90,7 @@ const ParticipantStack = ({
   });
 
   const handleAssigneePress = async (item: Agent & { isParticipant: boolean }) => {
-    if (!activeConversationParticipants) {
+    if (!activeConversationParticipants || isUpdating) {
       return;
     }
 
@@ -93,12 +103,19 @@ const ParticipantStack = ({
     const userIds = updateAgentList.map(agent => agent.id);
     if (selectedConversation) {
       try {
-        await dispatch(
+        const result = await dispatch(
           conversationParticipantActions.update({
             conversationId: selectedConversation?.id,
             userIds,
           }),
-        ).unwrap();
+        );
+        // Skipped because another edit of this conversation is still being saved.
+        if (conversationParticipantActions.update.rejected.match(result) && result.meta.condition) {
+          return;
+        }
+        if (!conversationParticipantActions.update.fulfilled.match(result)) {
+          throw new Error('Participant update failed');
+        }
         AnalyticsHelper.track(CONVERSATION_EVENTS.PARTICIPANT_CHANGED);
         showToast({
           message: i18n.t('CONVERSATION.PARTICIPANT_CHANGE'),
@@ -129,6 +146,7 @@ const ParticipantStack = ({
                 value,
                 lastItem: index === updatedAgents.length - 1,
                 onPress: handleAssigneePress,
+                disabled: isUpdating,
               }}
             />
           );
