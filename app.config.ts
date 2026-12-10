@@ -1,8 +1,11 @@
 import { ConfigContext, ExpoConfig } from 'expo/config';
 
+// Builds without Firebase (see scripts/xlinx/README.md) set this flag.
+const noFcm = process.env.EXPO_PUBLIC_CHATWOOT_TEST_NO_FCM === '1';
+
 export default ({ config }: ConfigContext): ExpoConfig => {
   return {
-    name: 'Chatwoot',
+    name: 'Chatwoot XLinx',
     slug: process.env.EXPO_PUBLIC_APP_SLUG || 'chatwoot-mobile',
     version: '4.11.6',
     orientation: 'portrait',
@@ -31,7 +34,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     },
     android: {
       adaptiveIcon: { foregroundImage: './assets/adaptive-icon.png', backgroundColor: '#ffffff' },
-      package: 'com.chatwoot.app',
+      package: process.env.XLINX_ANDROID_PACKAGE || 'com.chatwoot.app.test',
       permissions: [
         'android.permission.CAMERA',
         'android.permission.RECORD_AUDIO',
@@ -105,7 +108,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       'expo-web-browser',
       '@config-plugins/react-native-webrtc',
       '@react-native-community/datetimepicker',
-      '@react-native-firebase/app',
+      ...(noFcm ? [] : ['@react-native-firebase/app']),
       '@react-native-firebase/messaging',
       [
         'expo-build-properties',
@@ -116,7 +119,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
             minSdkVersion: 24,
             compileSdkVersion: 36,
             targetSdkVersion: 36,
-            enableProguardInReleaseBuilds: true,
+            enableProguardInReleaseBuilds: !noFcm,
           },
         },
       ],
