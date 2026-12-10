@@ -82,23 +82,32 @@ export const forwardMessage = async (
   sender: Sender,
 ): Promise<boolean> => {
   const files: AttachmentFile[] = [];
+  // A failed send leaves a pending row whose Retry re-reads this file, so it stays in the cache.
+  let failedFile: AttachmentFile | undefined;
   try {
     for (const attachment of message.attachments ?? []) {
       files.push(await downloadAttachment(attachment));
     }
     for (const payload of buildForwardPayloads(message, targetConversationId, sender, files)) {
-      await (
-        dispatch(conversationActions.sendMessage(payload) as never) as unknown as {
-          unwrap: () => Promise<unknown>;
-        }
-      ).unwrap();
+      try {
+        await (
+          dispatch(conversationActions.sendMessage(payload) as never) as unknown as {
+            unwrap: () => Promise<unknown>;
+          }
+        ).unwrap();
+      } catch (error) {
+        failedFile = payload.file;
+        throw error;
+      }
     }
     return true;
   } catch {
     return false;
   } finally {
     await Promise.all(
-      files.map(file => ReactNativeBlobUtil.fs.unlink(file.originalPath ?? '').catch(() => {})),
+      files
+        .filter(file => file !== failedFile)
+        .map(file => ReactNativeBlobUtil.fs.unlink(file.originalPath ?? '').catch(() => {})),
     );
   }
 };

@@ -84,3 +84,23 @@ test('failed download or send reports failure', async () => {
   ).toBe(false);
   expect(await forwardMessage(dispatchWith(true) as never, msg(), 9, sender)).toBe(false);
 });
+
+test('a failed send keeps its file for Retry and cleans the files never sent', async () => {
+  let n = 0;
+  (ReactNativeBlobUtil.config as jest.Mock).mockReturnValue({
+    fetch: jest.fn(() => {
+      n += 1;
+      const path = `/cache/${n}.png`;
+      return Promise.resolve({ info: () => ({ status: 200 }), path: () => path, flush: jest.fn() });
+    }),
+  });
+  const ok = await forwardMessage(
+    dispatchWith(true) as never,
+    msg({ attachments: [attachment(1), attachment(2)] as never }),
+    9,
+    sender,
+  );
+  expect(ok).toBe(false);
+  expect(ReactNativeBlobUtil.fs.unlink).not.toHaveBeenCalledWith('/cache/1.png');
+  expect(ReactNativeBlobUtil.fs.unlink).toHaveBeenCalledWith('/cache/2.png');
+});
