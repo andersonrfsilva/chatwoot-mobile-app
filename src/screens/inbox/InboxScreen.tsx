@@ -1,6 +1,6 @@
 import { useTailwind } from '@/theme/useTailwind';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, RefreshControl, StatusBar } from 'react-native';
+import { ActivityIndicator, Alert, RefreshControl, StatusBar } from 'react-native';
 import Animated, { SharedValue } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { SplitView } from '@/navigation/split/SplitView';
@@ -267,10 +267,36 @@ const InboxScreen = () => {
 
   // Memoize the markAllAsRead callback
   const markAllAsRead = useCallback(async () => {
-    await dispatch(notificationActions.markAllAsRead());
-    showToast({
-      message: i18n.t('NOTIFICATION.ALERTS.MARK_ALL_READ'),
-    });
+    const result = await dispatch(notificationActions.markAllAsRead());
+    if (notificationActions.markAllAsRead.fulfilled.match(result)) {
+      showToast({
+        message: i18n.t('NOTIFICATION.ALERTS.MARK_ALL_READ'),
+      });
+    }
+  }, [dispatch]);
+
+  const clearRead = useCallback(() => {
+    Alert.alert(
+      i18n.t('NOTIFICATION.CLEAR_READ_CONFIRM_TITLE'),
+      i18n.t('NOTIFICATION.CLEAR_READ_CONFIRM_MESSAGE'),
+      [
+        { text: i18n.t('NOTIFICATION.CANCEL'), style: 'cancel' },
+        {
+          text: i18n.t('NOTIFICATION.DELETE'),
+          style: 'destructive',
+          onPress: async () => {
+            const result = await dispatch(notificationActions.deleteAllRead());
+            showToast({
+              message: i18n.t(
+                notificationActions.deleteAllRead.fulfilled.match(result)
+                  ? 'NOTIFICATION.ALERTS.DELETE_ALL_READ'
+                  : 'NOTIFICATION.ALERTS.DELETE_ALL_READ_FAILED',
+              ),
+            });
+          },
+        },
+      ],
+    );
   }, [dispatch]);
 
   return (
@@ -312,12 +338,12 @@ const InboxScreen = () => {
                 scrollY={scrollEdge.scrollY}
                 onHeightChange={setHeaderHeight}
                 insetSides={!isSplit}>
-                <InboxHeader markAllAsRead={markAllAsRead} />
+                <InboxHeader markAllAsRead={markAllAsRead} clearRead={clearRead} />
               </ScrollEdgeHeader>
             </>
           ) : (
             <>
-              <InboxHeader markAllAsRead={markAllAsRead} />
+              <InboxHeader markAllAsRead={markAllAsRead} clearRead={clearRead} />
               <InboxList />
             </>
           )}

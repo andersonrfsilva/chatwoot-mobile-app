@@ -146,6 +146,18 @@ const notificationsSlice = createSlice({
         state.versions[action.payload] = state.revision;
         notificationsAdapter.removeOne(state, action.payload);
       })
+      .addCase(notificationActions.deleteAllRead.fulfilled, state => {
+        state.revision += 1;
+        const ids: number[] = [];
+        Object.values(state.entities).forEach(notification => {
+          if (notification?.readAt) {
+            state.versions[notification.id] = state.revision;
+            ids.push(notification.id);
+          }
+        });
+        notificationsAdapter.removeMany(state, ids);
+        state.totalCount = Math.max(0, state.totalCount - ids.length);
+      })
       .addCase(notificationActions.markOneAsRead.pending, (state, action) => {
         const id = action.meta.arg;
         state.requests[action.meta.requestId] = { id, version: state.versions[id] ?? 0 };
