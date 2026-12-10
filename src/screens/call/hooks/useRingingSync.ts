@@ -75,34 +75,34 @@ export const useRingingSync = () => {
       process.env.EXPO_PUBLIC_CHATWOOT_TEST_NO_FCM === '1'
         ? undefined
         : onMessage(getMessaging(), async message => {
-        const data = message.data as CallPushPayload | undefined;
-        if (isCallCancelPush(data) && data?.call_id) {
-          const state = store.getState();
-          const call = selectCalls(state).find(entry => entry.callSid === data.call_id);
-          // Cancel pushes can precede their rings.
-          if (!call) {
-            dispatch(markCallDismissed(data.call_id));
-            return;
-          }
-          if (call.isActive || selectLocalCallSid(state) === call.callSid) return;
-          systemCall.endedBySid(
-            store,
-            call.callSid,
-            systemEndReason(store, call.callSid, data.reason),
-          );
-          dispatch(dismissCall(call.callSid));
-          return;
-        }
-        if (!isCallPush(data) || !data) return;
-        actionCableConnector.ensureConnected();
-        const pushed = callFromPush(data);
-        const currentAccountId = selectCurrentUserAccountId(store.getState());
-        if (pushed?.accountId && pushed.accountId !== currentAccountId) {
-          dispatch(addCall(pushed));
-          return;
-        }
-        syncRinging();
-      }),
+            const data = message.data as CallPushPayload | undefined;
+            if (isCallCancelPush(data) && data?.call_id) {
+              const state = store.getState();
+              const call = selectCalls(state).find(entry => entry.callSid === data.call_id);
+              // Cancel pushes can precede their rings.
+              if (!call) {
+                dispatch(markCallDismissed(data.call_id));
+                return;
+              }
+              if (call.isActive || selectLocalCallSid(state) === call.callSid) return;
+              systemCall.endedBySid(
+                store,
+                call.callSid,
+                systemEndReason(store, call.callSid, data.reason),
+              );
+              dispatch(dismissCall(call.callSid));
+              return;
+            }
+            if (!isCallPush(data) || !data) return;
+            actionCableConnector.ensureConnected();
+            const pushed = callFromPush(data);
+            const currentAccountId = selectCurrentUserAccountId(store.getState());
+            if (pushed?.accountId && pushed.accountId !== currentAccountId) {
+              dispatch(addCall(pushed));
+              return;
+            }
+            syncRinging();
+          }),
     [dispatch, syncRinging],
   );
 

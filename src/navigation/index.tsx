@@ -184,7 +184,8 @@ export const AppNavigationContainer = () => {
       //onNotificationOpenedApp: When the application is running, but in the background.
       const unsubscribeNotification = firebaseEnabled
         ? onNotificationOpenedApp(getMessaging(), message => {
-            const conversationLink = message && conversationLinkFromFCM(message, getStore().getState());
+            const conversationLink =
+              message && conversationLinkFromFCM(message, getStore().getState());
             if (conversationLink) listener(conversationLink);
           })
         : undefined;
