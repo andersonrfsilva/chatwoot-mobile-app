@@ -10,12 +10,15 @@ What it changes (all committed; no overlay needed):
   conversation cards from ActionCable events while the app is backgrounded. On by default after sign-in;
   can be turned off in Settings.
 
-Build (needs Android SDK and JDK):
+Build (needs Android SDK and JDK), only from an annotated tag on the current branch:
 
-    scripts/xlinx/build-apk.sh
+    ~/Desenvolvimento/_geral/release.sh tag .      # prints the tag, e.g. v2026.12.10
+    scripts/xlinx/build-apk.sh <tag>
 
-Copies the checkout to `/tmp/chatwoot-xlinx-build` (override `XLINX_BUILD_DIR`), installs its own `node_modules`
-there, runs `expo prebuild` and `gradlew :app:assembleRelease` (arm64-v8a only) and writes
-`/tmp/chatwoot-xlinx-build/android/app/build/outputs/apk/release/app-release.apk`.
+Exports the tag (`git archive`; lightweight or off-branch tags are refused) into a fresh `/tmp/chatwoot-xlinx-build`
+(override `XLINX_BUILD_DIR`), installs its own `node_modules` there, runs `expo prebuild` and
+`gradlew :app:assembleRelease` (arm64-v8a only), and writes
+`/tmp/chatwoot-xlinx-build/chatwoot-xlinx-<tag>.apk`. The tag and commit are in `/tmp/chatwoot-xlinx-build/RELEASE`;
+the script prints them with the APK's sha256.
 
-Install: `adb install -r /tmp/chatwoot-xlinx-build/android/app/build/outputs/apk/release/app-release.apk`
+Install: `adb install -r /tmp/chatwoot-xlinx-build/chatwoot-xlinx-<tag>.apk`
