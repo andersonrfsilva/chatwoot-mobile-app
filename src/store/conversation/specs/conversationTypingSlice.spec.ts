@@ -56,6 +56,15 @@ describe('conversationTyping reducer', () => {
       expect(actual.records[1]).toEqual([mockTypingUser, mockTypingUser2]);
     });
 
+    it('keeps the typists of other conversations', () => {
+      const actual = reducer(
+        { records: { 1: [mockTypingUser] } },
+        setTypingUsers({ conversationId: 2, user: mockTypingUser2 }),
+      );
+      expect(actual.records[1]).toEqual([mockTypingUser]);
+      expect(actual.records[2]).toEqual([mockTypingUser2]);
+    });
+
     it('should not add duplicate typing user', () => {
       const stateWithTypingUser = {
         records: {

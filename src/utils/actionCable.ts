@@ -1,8 +1,8 @@
 import {
   updateConversation,
-  updateConversationLastActivity,
   addConversation,
   addOrUpdateMessage,
+  messageCreated,
 } from '@/store/conversation/conversationSlice';
 import { addContact, updateContact, updateContactsPresence } from '@/store/contact/contactSlice';
 import { setTypingUsers, removeTypingUser } from '@/store/conversation/conversationTypingSlice';
@@ -70,13 +70,14 @@ interface ActionCableConfig {
 }
 
 class ActionCableConnector extends BaseActionCableConnector {
-  private CancelTyping: { [key: number]: NodeJS.Timeout | null };
+  // Expiry timers per conversation and typist, so one typist cannot cancel another's.
+  private CancelTyping: Map<string, ReturnType<typeof setTimeout>>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   protected events: { [key: string]: (data: any) => void };
 
   constructor(pubSubToken: string, webSocketUrl: string, accountId: number, userId: number) {
     super(pubSubToken, webSocketUrl, accountId, userId);
-    this.CancelTyping = {};
+    this.CancelTyping = new Map();
     this.events = {
       'message.created': this.onMessageCreated,
       'message.updated': this.onMessageUpdated,
@@ -108,10 +109,7 @@ class ActionCableConnector extends BaseActionCableConnector {
 
   onMessageCreated = (data: Message) => {
     const message = transformMessage(data);
-    const { conversation, conversationId } = message;
-    const lastActivityAt = conversation?.lastActivityAt;
-    store.dispatch(updateConversationLastActivity({ lastActivityAt, conversationId }));
-    store.dispatch(addOrUpdateMessage(message));
+    store.dispatch(messageCreated(message));
     this.applyRouting(routeVoiceCallCreated(message, this.routingContext()));
   };
 
@@ -307,26 +305,31 @@ class ActionCableConnector extends BaseActionCableConnector {
     const { conversation, user } = typingData;
     const conversationId = conversation.id;
     store.dispatch(removeTypingUser({ conversationId, user }));
-    this.clearTimer(conversationId);
+    this.clearTimer(typingData);
   };
+
+  private timerKey = ({ conversation, user }: TypingData) =>
+    `${conversation.id}:${user.type}:${user.id}`;
 
   private initTimer = (data: TypingData) => {
-    const { conversation } = data;
-    const conversationId = conversation.id;
-    if (this.CancelTyping[conversationId]) {
-      clearTimeout(this.CancelTyping[conversationId]!);
-      this.CancelTyping[conversationId] = null;
-    }
-    this.CancelTyping[conversationId] = setTimeout(() => {
-      this.onTypingOff(data);
-    }, 30000);
+    this.clearTimer(data);
+    this.CancelTyping.set(
+      this.timerKey(data),
+      setTimeout(() => {
+        this.onTypingOff(data);
+      }, 30000),
+    );
   };
 
-  private clearTimer = (conversationId: number) => {
-    if (this.CancelTyping[conversationId]) {
-      clearTimeout(this.CancelTyping[conversationId]!);
-      this.CancelTyping[conversationId] = null;
-    }
+  private clearTimer = (data: TypingData) => {
+    const key = this.timerKey(data);
+    clearTimeout(this.CancelTyping.get(key));
+    this.CancelTyping.delete(key);
+  };
+
+  protected dispose = () => {
+    this.CancelTyping.forEach(timer => clearTimeout(timer));
+    this.CancelTyping.clear();
   };
 
   onPresenceUpdate = (data: PresenceUpdateData) => {

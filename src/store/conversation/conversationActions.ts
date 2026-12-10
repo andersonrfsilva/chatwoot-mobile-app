@@ -30,8 +30,10 @@ import type {
   PendingMessage,
   UpdateCustomAttributesPayload,
   UpdateCustomAttributesResponse,
+  MessageWindow,
 } from './conversationTypes';
 import { AxiosError } from 'axios';
+import { EMPTY_MESSAGE_WINDOW, getPageKind, hasLiveRequest } from '@/utils/conversationUtils';
 import { MESSAGE_STATUS } from '@/constants';
 import type { Message } from '@/types';
 import {
@@ -46,6 +48,9 @@ import {
   type NotificationReadState,
 } from '@/store/notification/notificationAction';
 import { snapshotConversationCard, pruneConversationCard } from '@/services/voice/chatwootCalls';
+
+// Only the part of the store the message thunks read; keeps this module independent of RootState.
+type MessageWindowState = { conversations?: { windows?: Record<number, MessageWindow> } };
 
 const getSendMessageContentType = (file?: SendMessagePayload['file']) => {
   if (!file) return 'application/json';
@@ -84,46 +89,73 @@ export const conversationActions = {
       }
     },
   ),
-  recoverMessages: createAsyncThunk<MessagesResponse, MessagesPayload>(
-    'conversations/recoverMessages',
-    async (payload, { signal }) => {
-      const first = await ConversationService.fetchPreviousMessages(payload, signal);
-      if (signal.aborted || payload.afterId == null || first.messages.length < 100) return first;
+  recoverMessages: createAsyncThunk<
+    MessagesResponse,
+    MessagesPayload,
+    { state: MessageWindowState }
+  >('conversations/recoverMessages', async (payload, { signal, getState }) => {
+    const windowOf = () =>
+      getState().conversations?.windows?.[payload.conversationId] ?? EMPTY_MESSAGE_WINDOW;
+    const startWindow = windowOf();
+    // The rows are merged by the reducer only into the window they were requested for; any
+    // other outcome is a rejection so the caller keeps its checkpoint for the next attempt.
+    const ensureApplicable = () => {
+      const current = windowOf();
+      if (current.id !== startWindow.id || !current.newerExhausted) {
+        throw new Error('Message recovery window changed');
+      }
+    };
+    const first = await ConversationService.fetchPreviousMessages(payload, signal);
+    if (signal.aborted || payload.afterId == null || first.messages.length < 100) {
+      if (!signal.aborted) ensureApplicable();
+      return { ...first, windowId: startWindow.id };
+    }
 
-      const messages: Message[] = [];
-      const fetchRange = async (afterId: number, beforeId: number): Promise<void> => {
-        if (signal.aborted) return;
-        const page = await ConversationService.fetchPreviousMessages(
-          {
-            conversationId: payload.conversationId,
-            afterId,
-            beforeId,
-          },
-          signal,
-        );
-        if (signal.aborted) return;
-        if (page.messages.length < 1000) {
-          messages.push(...page.messages);
-          return;
-        }
-        if (beforeId - afterId <= 1) throw new Error('Message recovery range cannot be split');
-        const pivots = [...new Set(page.messages.map(message => message.id))]
-          .filter(id => Number.isSafeInteger(id) && id > afterId && id < beforeId)
-          .sort((a, b) => a - b);
-        const split =
-          pivots[Math.floor(pivots.length / 2)] ?? afterId + Math.floor((beforeId - afterId) / 2);
-        await fetchRange(afterId, split);
-        await fetchRange(split, beforeId);
-      };
-      await fetchRange(payload.afterId + 1, Number.MAX_SAFE_INTEGER);
-      return { ...first, messages };
-    },
-  ),
-  fetchPreviousMessages: createAsyncThunk<MessagesResponse, MessagesPayload>(
+    const messages: Message[] = [];
+    const fetchRange = async (afterId: number, beforeId: number): Promise<void> => {
+      if (signal.aborted) return;
+      const page = await ConversationService.fetchPreviousMessages(
+        {
+          conversationId: payload.conversationId,
+          afterId,
+          beforeId,
+        },
+        signal,
+      );
+      if (signal.aborted) return;
+      if (page.messages.length < 1000) {
+        messages.push(...page.messages);
+        return;
+      }
+      if (beforeId - afterId <= 1) throw new Error('Message recovery range cannot be split');
+      const pivots = [...new Set(page.messages.map(message => message.id))]
+        .filter(id => Number.isSafeInteger(id) && id > afterId && id < beforeId)
+        .sort((a, b) => a - b);
+      const split =
+        pivots[Math.floor(pivots.length / 2)] ?? afterId + Math.floor((beforeId - afterId) / 2);
+      await fetchRange(afterId, split);
+      await fetchRange(split, beforeId);
+    };
+    await fetchRange(payload.afterId + 1, Number.MAX_SAFE_INTEGER);
+    if (!signal.aborted) ensureApplicable();
+    return { ...first, messages, windowId: startWindow.id };
+  }),
+  fetchPreviousMessages: createAsyncThunk<
+    MessagesResponse,
+    MessagesPayload,
+    { state: MessageWindowState }
+  >(
     'conversations/fetchPreviousMessages',
-    async (payload, { rejectWithValue }) => {
+    async (payload, { rejectWithValue, getState }) => {
       try {
-        return await ConversationService.fetchPreviousMessages(payload);
+        const window = getState().conversations?.windows?.[payload.conversationId];
+        const request =
+          payload.direction === 'older'
+            ? { ...payload, beforeId: window?.olderCursor }
+            : payload.direction === 'newer'
+              ? { ...payload, afterId: window?.newerCursor }
+              : payload;
+        return await ConversationService.fetchPreviousMessages(request);
       } catch (error) {
         const { response } = error as AxiosError<ApiErrorResponse>;
         if (!response) {
@@ -131,6 +163,23 @@ export const conversationActions = {
         }
         return rejectWithValue(response.data);
       }
+    },
+    {
+      // Decided synchronously at dispatch, so two edge callbacks fired before a render cannot
+      // both start a page. A window reset always goes through: it replaces whatever is loading.
+      condition: (payload, { getState }) => {
+        const kind = getPageKind(payload);
+        if (kind === 'reset') return true;
+        const window = getState().conversations?.windows?.[payload.conversationId];
+        if (hasLiveRequest(window, kind)) return false;
+        if (payload.direction === 'older') {
+          return !window?.olderExhausted && window?.olderCursor != null;
+        }
+        if (payload.direction === 'newer') {
+          return window?.newerExhausted === false && window.newerCursor != null;
+        }
+        return true;
+      },
     },
   ),
   sendMessage: createAsyncThunk<SendMessageAPIResponse, SendMessagePayload>(

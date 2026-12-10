@@ -56,8 +56,12 @@ class BaseActionCableConnector {
   disconnect = (): void => {
     this.active = false;
     clearInterval(this.presenceInterval);
+    this.dispose();
     this.consumer.disconnect();
   };
+
+  // Subclasses release their own timers here when the connector is retired.
+  protected dispose = (): void => {};
 
   ensureConnected = (): void => {
     this.consumer.ensureActiveConnection();

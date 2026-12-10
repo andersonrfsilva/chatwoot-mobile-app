@@ -1,4 +1,9 @@
-import conversationReducer, { addConversation, updateConversation } from '../conversationSlice';
+import conversationReducer, {
+  addConversation,
+  addOrUpdateMessage,
+  messageCreated,
+  updateConversation,
+} from '../conversationSlice';
 import type { Message } from '@/types/Message';
 import { conversation } from './conversationMockData';
 import { conversationActions } from '../conversationActions';
@@ -368,5 +373,240 @@ describe('message recovery', () => {
       ),
     );
     expect(state.entities[conversation.id]?.messages).toEqual([held]);
+  });
+});
+
+describe('message reconciliation', () => {
+  const pending = {
+    id: 'echo-1',
+    echoId: 'echo-1',
+    conversationId: conversation.id,
+    createdAt: 10,
+    messageType: 1,
+    status: 'progress',
+  } as unknown as Message;
+  const server = {
+    id: 100,
+    echoId: 'echo-1',
+    conversationId: conversation.id,
+    createdAt: 10,
+    messageType: 1,
+    status: 'sent',
+  } as unknown as Message;
+  const failed = { ...pending, status: 'failed' } as unknown as Message;
+  const withMessages = (messages: Message[], extra = {}) =>
+    conversationReducer(
+      undefined,
+      addConversation({ ...conversation, ...extra, messages } as never),
+    );
+  const messagesOf = (state: ReturnType<typeof withMessages>) =>
+    state.entities[conversation.id]?.messages ?? [];
+
+  it('does not add a failed row beside a message the socket already confirmed', () => {
+    let state = withMessages([pending]);
+    state = conversationReducer(state, messageCreated(server));
+    state = conversationReducer(state, addOrUpdateMessage(failed));
+
+    expect(messagesOf(state).map(m => [m.id, m.status])).toEqual([[100, 'sent']]);
+  });
+
+  it('still marks an unconfirmed attempt as failed', () => {
+    const state = conversationReducer(withMessages([pending]), addOrUpdateMessage(failed));
+
+    expect(messagesOf(state).map(m => [m.id, m.status])).toEqual([['echo-1', 'failed']]);
+  });
+
+  it('does not let a late creation acknowledgment downgrade a delivery state', () => {
+    let state = withMessages([pending]);
+    state = conversationReducer(
+      state,
+      messageCreated({ ...server, status: 'delivered' } as unknown as Message),
+    );
+    state = conversationReducer(state, addOrUpdateMessage(server));
+
+    expect(messagesOf(state).map(m => [m.id, m.status])).toEqual([[100, 'delivered']]);
+  });
+
+  it('collapses an optimistic row and a server row that both match', () => {
+    let state = withMessages([server, pending]);
+    state = conversationReducer(state, addOrUpdateMessage(server));
+
+    expect(messagesOf(state).map(m => m.id)).toEqual([100]);
+  });
+
+  it('matches a stored server row by its echo id when a local write arrives', () => {
+    const state = conversationReducer(withMessages([server]), addOrUpdateMessage(pending));
+
+    expect(messagesOf(state)).toHaveLength(1);
+  });
+
+  it('keeps the unread count and timestamp on an optimistic send', () => {
+    const state = conversationReducer(
+      withMessages([], { unreadCount: 4, timestamp: 50 }),
+      addOrUpdateMessage({ ...pending, createdAt: 60 }),
+    );
+
+    expect(state.entities[conversation.id]?.unreadCount).toBe(4);
+    expect(state.entities[conversation.id]?.timestamp).toBe(60);
+  });
+
+  it('applies an explicit server unread count, including zero', () => {
+    const update = { ...server, conversation: { unreadCount: 0 } } as unknown as Message;
+    const state = conversationReducer(
+      withMessages([server], { unreadCount: 4 }),
+      addOrUpdateMessage(update),
+    );
+
+    expect(state.entities[conversation.id]?.unreadCount).toBe(0);
+  });
+
+  it('does not move the timestamp back or reopen replies for an old message update', () => {
+    const old = { ...server, messageType: 0, createdAt: 5 } as unknown as Message;
+    const state = conversationReducer(
+      withMessages([old], { timestamp: 50, canReply: false }),
+      addOrUpdateMessage(old),
+    );
+
+    expect(state.entities[conversation.id]?.timestamp).toBe(50);
+    expect(state.entities[conversation.id]?.canReply).toBe(false);
+  });
+
+  it('applies message and last activity of a created message in one action', () => {
+    const created = {
+      ...server,
+      messageType: 0,
+      createdAt: 70,
+      conversation: { lastActivityAt: 70, unreadCount: 2 },
+    } as unknown as Message;
+    const state = conversationReducer(
+      withMessages([], { canReply: false, timestamp: 50 }),
+      messageCreated(created),
+    );
+    const entity = state.entities[conversation.id];
+
+    expect(entity?.lastActivityAt).toBe(70);
+    expect(entity?.timestamp).toBe(70);
+    expect(entity?.canReply).toBe(true);
+    expect(entity?.unreadCount).toBe(2);
+  });
+});
+
+describe('message recovery conversation state', () => {
+  const recover = (messages: Message[], extra = {}) => {
+    const state = conversationReducer(
+      undefined,
+      addConversation({ ...conversation, messages: [], ...extra } as never),
+    );
+    return conversationReducer(
+      state,
+      conversationActions.recoverMessages.fulfilled(
+        { conversationId: conversation.id, messages, meta: {} } as never,
+        'request',
+        { conversationId: conversation.id, afterId: 1 },
+      ),
+    ).entities[conversation.id];
+  };
+  const incoming = (id: number, createdAt: number) =>
+    ({ id, createdAt, messageType: 0, contentType: 'text' }) as unknown as Message;
+
+  it('reopens replies and advances the timestamp for a missed inbound message', () => {
+    const entity = recover([incoming(9, 90)], { canReply: false, timestamp: 50 });
+
+    expect(entity?.canReply).toBe(true);
+    expect(entity?.timestamp).toBe(90);
+  });
+
+  it('does not let an older recovered message override newer live state', () => {
+    const entity = recover([incoming(9, 40)], { canReply: false, timestamp: 50 });
+
+    expect(entity?.canReply).toBe(false);
+    expect(entity?.timestamp).toBe(50);
+  });
+
+  it('merges a large recovery quickly', () => {
+    const held = Array.from({ length: 5000 }, (_, i) => incoming(i + 1, i + 1));
+    const missed = Array.from({ length: 2000 }, (_, i) => incoming(5001 + i, 5001 + i));
+    const started = Date.now();
+    const entity = recover([...held.slice(4000), ...missed], { messages: held });
+
+    expect(entity?.messages).toHaveLength(7000);
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+});
+
+describe('snapshots keep local and newer messages', () => {
+  const unsent = {
+    id: 'echo-9',
+    echoId: 'echo-9',
+    createdAt: 5,
+    status: 'failed',
+    contentType: 'text',
+  } as unknown as Message;
+  const msg = (id: number, createdAt: number) =>
+    ({ id, createdAt, contentType: 'text' }) as unknown as Message;
+  const stateWith = (messages: Message[]) =>
+    conversationReducer(undefined, addConversation({ ...conversation, messages } as never));
+
+  it('keeps an unsent message when a search jump replaces the window', () => {
+    let state = stateWith([unsent, msg(1, 1)]);
+    state = conversationReducer(
+      state,
+      conversationActions.fetchPreviousMessages.fulfilled(
+        { messages: [msg(50, 50)], conversationId: conversation.id, meta: {} } as never,
+        'request',
+        { conversationId: conversation.id, resetMessages: true } as never,
+      ),
+    );
+
+    expect(state.entities[conversation.id]?.messages.map(m => m.id)).toEqual([50, 'echo-9']);
+  });
+
+  it('keeps unsent and newer messages when a detail snapshot lands', () => {
+    let state = stateWith([msg(30, 30), unsent, msg(2, 2)]);
+    state = conversationReducer(
+      state,
+      conversationActions.fetchConversation.fulfilled(
+        { conversation: { ...conversation, messages: [msg(10, 10), msg(20, 20)] } } as never,
+        'request',
+        conversation.id,
+      ),
+    );
+
+    expect(state.entities[conversation.id]?.messages.map(m => m.id).sort()).toEqual(
+      [10, 20, 30, 'echo-9'].sort(),
+    );
+  });
+
+  it('keeps held messages when the snapshot carries none', () => {
+    let state = stateWith([msg(2, 2)]);
+    state = conversationReducer(
+      state,
+      conversationActions.fetchConversation.fulfilled(
+        { conversation: { ...conversation, messages: [] } } as never,
+        'request',
+        conversation.id,
+      ),
+    );
+
+    expect(state.entities[conversation.id]?.messages.map(m => m.id)).toEqual([2]);
+  });
+
+  it('keeps loaded history when a list snapshot lands', () => {
+    let state = stateWith([unsent, msg(1, 1), msg(2, 2)]);
+    state = conversationReducer(
+      state,
+      conversationActions.fetchConversations.fulfilled(
+        {
+          conversations: [{ ...conversation, messages: [msg(3, 3)] }],
+          meta: { mineCount: 1, unassignedCount: 0, allCount: 1 },
+        } as never,
+        'request',
+        { status: 'open', assigneeType: 'all', page: 1, sortBy: 'latest' } as never,
+      ),
+    );
+
+    expect(state.entities[conversation.id]?.messages.map(m => m.id).sort()).toEqual(
+      [1, 2, 3, 'echo-9'].sort(),
+    );
   });
 });

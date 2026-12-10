@@ -28,6 +28,13 @@ const AnimatedFlashlist = Animated.createAnimatedComponent(FlashList<Message | {
 // Distance from the newest edge (offset 0 in the inverted list) still treated as "at the bottom".
 const NEAR_NEWEST_OFFSET = 120;
 
+type ListItem = Message | { date: string };
+
+const getItemType = (item: ListItem) => ('date' in item ? 'date' : 'message');
+
+const keyExtractor = (item: ListItem) =>
+  'date' in item ? item.date.toString() : item.id.toString();
+
 type DateSectionProps = { item: { date: string } };
 
 const DateSection = ({ item }: DateSectionProps) => {
@@ -120,23 +127,27 @@ export const MessagesList = ({
     return () => cancelAnimationFrame(frame);
   }, [newestId, isOwnOutgoing, isSearchNavigation, typedMessageListRef]);
 
-  const handleRender = ({ item, index }: { item: Message | { date: string }; index: number }) => {
-    if ('date' in item) {
-      return <DateSection item={item} />;
-    }
+  // Highlight is read here, not baked into the data, so it never rebuilds the rows.
+  const handleRender = useCallback(
+    ({ item, index }: { item: ListItem; index: number }) => {
+      if ('date' in item) {
+        return <DateSection item={item} />;
+      }
 
-    const isTarget = highlightedMessageId !== undefined && highlightedMessageId === item.id;
+      const isTarget = highlightedMessageId !== undefined && highlightedMessageId === item.id;
 
-    return (
-      <MessageComponent
-        item={item}
-        index={index}
-        isEmailInbox={isEmailInbox}
-        currentUserId={currentUserId}
-        isTargetMessage={isTarget}
-      />
-    );
-  };
+      return (
+        <MessageComponent
+          item={item}
+          index={index}
+          isEmailInbox={isEmailInbox}
+          currentUserId={currentUserId}
+          isTargetMessage={isTarget}
+        />
+      );
+    },
+    [highlightedMessageId, isEmailInbox, currentUserId],
+  );
 
   const animatedFlashlistStyle = useAnimatedStyle(() => {
     return {
@@ -169,7 +180,8 @@ export const MessagesList = ({
         inverted
         onScroll={onScroll}
         scrollEventThrottle={16}
-        getItemType={item => ('date' in item ? 'date' : 'message')}
+        getItemType={getItemType}
+        extraData={highlightedMessageId}
         drawDistance={500}
         showsVerticalScrollIndicator={false}
         renderItem={handleRender}
@@ -180,12 +192,7 @@ export const MessagesList = ({
         data={messages}
         contentContainerStyle={tailwind.style('px-3')}
         keyboardShouldPersistTaps="handled"
-        keyExtractor={(item: { date: string } | Message) => {
-          if ('date' in item) {
-            return item.date.toString();
-          }
-          return item.id.toString();
-        }}
+        keyExtractor={keyExtractor}
       />
     </Animated.View>
   );
