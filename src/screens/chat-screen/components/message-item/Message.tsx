@@ -1,6 +1,7 @@
 import { useTailwind } from '@/theme/useTailwind';
 import React from 'react';
 import { Channel, Message } from '@/types';
+import { selectCompactChat } from '@/store/settings/settingsSelectors';
 import Animated from 'react-native-reanimated';
 import { useAppDispatch, useAppSelector } from '@/hooks';
 import { selectConversationById } from '@/store/conversation/conversationSelectors';
@@ -102,6 +103,7 @@ type MessageWrapperProps = {
   onRetry: () => void;
   canSendPublicReply: boolean;
   isOwnMessage?: boolean;
+  compact?: boolean;
 };
 
 const variantTextMap = {
@@ -159,6 +161,7 @@ const MessageWrapper = ({
   onRetry,
   canSendPublicReply,
   isOwnMessage = false,
+  compact = false,
 }: MessageWrapperProps) => {
   const tailwind = useTailwind();
   const paneRightInset = usePaneRightInset();
@@ -193,15 +196,25 @@ const MessageWrapper = ({
     : !shouldGroupWithPrevious && shouldShowAvatar;
   const isIndented = IOS_DESIGN
     ? shouldShowAvatar && !!item.sameSenderAsBelow
-    : shouldGroupWithPrevious && orientation === ORIENTATION.LEFT;
+    : shouldGroupWithPrevious && orientation === ORIENTATION.LEFT && (!compact || shouldShowAvatar);
   const isRight = orientation === ORIENTATION.RIGHT;
-  const bubbleClass = tailwind.isDark
-    ? variant === MESSAGE_VARIANTS.EMAIL
-      ? isRight
-        ? darkVariantBaseMap[MESSAGE_VARIANTS.AGENT]
-        : darkVariantBaseMap[MESSAGE_VARIANTS.USER]
-      : darkVariantBaseMap[variant]
-    : variantBaseMap[variant];
+  const isCompactBubble = compact && !item.private && variant === MESSAGE_VARIANTS.AGENT;
+  const compactBubbleClass = tailwind.isDark
+    ? isRight
+      ? 'bg-[#005C4B]'
+      : 'bg-[#202C33]'
+    : isRight
+      ? 'bg-[#D9FDD3]'
+      : variantBaseMap[MESSAGE_VARIANTS.AGENT];
+  const bubbleClass = isCompactBubble
+    ? compactBubbleClass
+    : tailwind.isDark
+      ? variant === MESSAGE_VARIANTS.EMAIL
+        ? isRight
+          ? darkVariantBaseMap[MESSAGE_VARIANTS.AGENT]
+          : darkVariantBaseMap[MESSAGE_VARIANTS.USER]
+        : darkVariantBaseMap[variant]
+      : variantBaseMap[variant];
   const showNameAbove =
     IOS_DESIGN &&
     !item.sameSenderAsAbove &&
@@ -283,7 +296,9 @@ const MessageWrapper = ({
               {(IOS_DESIGN || !shouldGroupWithPrevious) && (
                 <View
                   style={tailwind.style(
-                    'h-[27px] pt-[11px] pb-0.5 flex flex-row items-baseline',
+                    compact
+                      ? 'pt-1 pb-0.5 flex flex-row items-baseline'
+                      : 'h-[27px] pt-[11px] pb-0.5 flex flex-row items-baseline',
                     shouldShowSenderName ? 'justify-between' : 'justify-end',
                   )}>
                   {shouldShowSenderName ? (
@@ -360,6 +375,7 @@ export const MessageComponent = (props: MessageComponentProps) => {
   } = item;
 
   const hapticSelection = useHaptic();
+  const compact = useAppSelector(selectCompactChat);
   const conversation = useAppSelector(state => selectConversationById(state, conversationId));
   const channel = conversation?.channel || conversation?.meta?.channel;
   const { inboxId } = conversation || {};
@@ -385,7 +401,7 @@ export const MessageComponent = (props: MessageComponentProps) => {
     }
 
     const variants = {
-      [MESSAGE_TYPES.INCOMING]: MESSAGE_VARIANTS.USER,
+      [MESSAGE_TYPES.INCOMING]: compact ? MESSAGE_VARIANTS.AGENT : MESSAGE_VARIANTS.USER,
       [MESSAGE_TYPES.ACTIVITY]: MESSAGE_VARIANTS.ACTIVITY,
       [MESSAGE_TYPES.OUTGOING]: MESSAGE_VARIANTS.AGENT,
       [MESSAGE_TYPES.TEMPLATE]: MESSAGE_VARIANTS.TEMPLATE,
@@ -499,6 +515,7 @@ export const MessageComponent = (props: MessageComponentProps) => {
 
   const shouldShowAvatar = () => {
     if (messageType === MESSAGE_TYPES.ACTIVITY) return false;
+    if (compact && messageType === MESSAGE_TYPES.INCOMING) return false;
     if (orientation() === ORIENTATION.RIGHT && !IOS_DESIGN) return false;
     return true;
   };
@@ -632,7 +649,8 @@ export const MessageComponent = (props: MessageComponentProps) => {
         channel={channel}
         isTargetMessage={isTargetMessage}
         onRetry={handleRetryMessage}
-        canSendPublicReply={canSendPublicReply}>
+        canSendPublicReply={canSendPublicReply}
+        compact={compact}>
         {messageContent}
       </MessageWrapper>
     );

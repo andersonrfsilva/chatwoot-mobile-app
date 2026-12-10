@@ -22,6 +22,8 @@ import { ChatDropdownMenu, DashboardList } from './DropdownMenu';
 import { SLAEvent } from '@/types/common';
 import { useRefsContext } from '@/context';
 import { SlaEvents } from './SlaEvents';
+import { useAppSelector } from '@/hooks';
+import { selectCompactChat } from '@/store/settings/settingsSelectors';
 import { IOS_DESIGN, useIOSListText, useSideTabBarLayout } from '@/utils';
 import { useIsInDetailPane, useSplitView } from '@/navigation/split/SplitViewContext';
 import { useSideToolbar } from '@/context';
@@ -86,6 +88,7 @@ export const ChatHeader = ({
 }: ChatHeaderProps) => {
   const tailwind = useTailwind();
   const iosList = useIOSListText();
+  const compact = useAppSelector(selectCompactChat);
   const { slaEventsSheetRef } = useRefsContext();
 
   const isInPane = useIsInDetailPane();
@@ -436,13 +439,37 @@ export const ChatHeader = ({
             src={imageSrc}
             name={name}
           />
-          <Animated.Text
-            numberOfLines={1}
-            style={tailwind.style(
-              'flex-shrink text-[17px] font-inter-medium-24 tracking-[0.34px] text-gray-950',
-            )}>
-            {name}
-          </Animated.Text>
+          {compact ? (
+            <Animated.View style={tailwind.style('flex-shrink flex-col')}>
+              <Animated.Text
+                numberOfLines={1}
+                style={tailwind.style(
+                  'flex-shrink text-[17px] font-inter-medium-24 tracking-[0.34px] text-gray-950',
+                )}>
+                {name}
+              </Animated.Text>
+              {inboxName ? (
+                <Animated.View style={tailwind.style('flex flex-row items-center gap-1')}>
+                  {channelIcon ? <Icon icon={channelIcon} size={14} /> : null}
+                  <Animated.Text
+                    numberOfLines={1}
+                    style={tailwind.style(
+                      'flex-shrink text-[13px] font-inter-normal-20 text-gray-700',
+                    )}>
+                    {inboxName}
+                  </Animated.Text>
+                </Animated.View>
+              ) : null}
+            </Animated.View>
+          ) : (
+            <Animated.Text
+              numberOfLines={1}
+              style={tailwind.style(
+                'flex-shrink text-[17px] font-inter-medium-24 tracking-[0.34px] text-gray-950',
+              )}>
+              {name}
+            </Animated.Text>
+          )}
         </Pressable>
         {showCallButton && (
           <Pressable
@@ -465,6 +492,16 @@ export const ChatHeader = ({
             />
           </Pressable>
         )}
+        {compact && showDetailsRow && !actionsInToolbar && (
+          <Pressable
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={statusLabel}
+            onPress={onToggleChatStatus}
+            style={tailwind.style('h-8 w-8 items-center justify-center')}>
+            <Icon icon={isOpen ? <StatusResolvedIcon /> : <StatusOpenIcon />} size={20} />
+          </Pressable>
+        )}
         {!actionsInToolbar && dashboardsList.length > 0 && (
           <Animated.View style={tailwind.style('h-8 w-8 items-center justify-center')}>
             <ChatDropdownMenu dropdownMenuList={dashboardsList}>
@@ -474,12 +511,14 @@ export const ChatHeader = ({
         )}
       </Animated.View>
 
-      {showDetailsRow && (
+      {showDetailsRow && (!compact || hasSla) && (
         <Animated.View
           style={tailwind.style(
             'flex flex-row items-center justify-between gap-3 px-[15px] pb-[13px]',
           )}>
-          {inboxName ? (
+          {compact ? (
+            <Animated.View />
+          ) : inboxName ? (
             <Animated.View
               style={tailwind.style(
                 'flex-shrink flex-row items-center gap-1.5 h-8 pl-2 pr-3 rounded-lg bg-white border border-gray-300',
@@ -517,7 +556,7 @@ export const ChatHeader = ({
                 ) : null}
               </Pressable>
             )}
-            {actionsInToolbar ? null : (
+            {actionsInToolbar || compact ? null : (
               <Pressable
                 hitSlop={4}
                 onPress={onToggleChatStatus}
