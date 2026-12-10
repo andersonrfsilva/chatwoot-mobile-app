@@ -2,6 +2,10 @@ import sendMessageReducer, {
   setMessageContent,
   setQuoteMessage,
   updateAttachments,
+  updateEmailDraft,
+  applyEmailDraftDefaults,
+  clearEmailRecipients,
+  resetAttachments,
   resetSentMessage,
   resetSendMessageState,
   selectMessageContent,
@@ -19,10 +23,18 @@ const buildRootState = (sendMessage: Partial<SendMessageState>) =>
 describe('sendMessage reducer', () => {
   it('should return initial state', () => {
     expect(sendMessageReducer(undefined, { type: '' })).toEqual({
-      emailDraft: { conversationId: null, sourceMessageId: null, to: '', cc: '', bcc: '' },
+      emailDraft: {
+        conversationId: null,
+        sourceMessageId: null,
+        to: '',
+        cc: '',
+        bcc: '',
+        edited: [],
+      },
       drafts: {},
       isPrivateMessage: false,
       attachments: [],
+      attachmentsEpoch: 0,
       quoteMessage: null,
     });
   });
@@ -110,11 +122,89 @@ describe('sendMessage reducer', () => {
         setMessageContent({ conversationId: 1, content: 'Draft A' }),
       );
       state = sendMessageReducer(state, setQuoteMessage({ id: 10 } as Message));
-      state = sendMessageReducer(state, updateAttachments([{ uri: 'file://photo.jpg' } as Asset]));
-
-      expect(sendMessageReducer(state, resetSendMessageState())).toEqual(
-        sendMessageReducer(undefined, { type: '' }),
+      state = sendMessageReducer(
+        state,
+        updateAttachments({ assets: [{ uri: 'file://photo.jpg' } as Asset], epoch: 0 }),
       );
+
+      expect(sendMessageReducer(state, resetSendMessageState())).toEqual({
+        ...sendMessageReducer(undefined, { type: '' }),
+        attachmentsEpoch: 1,
+      });
+    });
+  });
+
+  describe('attachments', () => {
+    const photo = (name: string) =>
+      ({ uri: `file://${name}.jpg`, fileName: `${name}.jpg` }) as Asset;
+
+    it('stages a single attachment, replacing the previous one', () => {
+      let state = sendMessageReducer(
+        undefined,
+        updateAttachments({ assets: [photo('a')], epoch: 0 }),
+      );
+      state = sendMessageReducer(
+        state,
+        updateAttachments({ assets: [photo('b'), photo('c')], epoch: 0 }),
+      );
+
+      expect(state.attachments).toEqual([photo('b')]);
+    });
+
+    it('drops a pick that started before the attachments were discarded', () => {
+      const epoch = emptyState.attachmentsEpoch;
+      let state = sendMessageReducer(undefined, resetAttachments());
+      state = sendMessageReducer(state, updateAttachments({ assets: [photo('late')], epoch }));
+      expect(state.attachments).toEqual([]);
+
+      state = sendMessageReducer(undefined, resetSentMessage(1));
+      state = sendMessageReducer(state, updateAttachments({ assets: [photo('late')], epoch }));
+      expect(state.attachments).toEqual([]);
+
+      state = sendMessageReducer(undefined, resetSendMessageState());
+      state = sendMessageReducer(state, updateAttachments({ assets: [photo('late')], epoch }));
+      expect(state.attachments).toEqual([]);
+    });
+  });
+
+  describe('email recipients', () => {
+    const defaults = {
+      conversationId: 1,
+      sourceMessageId: 10,
+      to: 'a@x.com',
+      cc: 'c@x.com',
+      bcc: '',
+    };
+
+    it('does not overwrite recipients the agent edited when a newer source message arrives', () => {
+      let state = sendMessageReducer(undefined, applyEmailDraftDefaults(defaults));
+      state = sendMessageReducer(state, updateEmailDraft({ conversationId: 1, to: 'mine@x.com' }));
+      state = sendMessageReducer(
+        state,
+        applyEmailDraftDefaults({
+          ...defaults,
+          sourceMessageId: 11,
+          to: 'other@x.com',
+          cc: 'd@x.com',
+        }),
+      );
+
+      expect(state.emailDraft).toMatchObject({
+        sourceMessageId: 11,
+        to: 'mine@x.com',
+        cc: 'd@x.com',
+      });
+    });
+
+    it('applies defaults again after the recipients are cleared by a send', () => {
+      let state = sendMessageReducer(
+        undefined,
+        updateEmailDraft({ conversationId: 1, to: 'mine@x.com' }),
+      );
+      state = sendMessageReducer(state, clearEmailRecipients());
+      state = sendMessageReducer(state, applyEmailDraftDefaults(defaults));
+
+      expect(state.emailDraft.to).toBe('a@x.com');
     });
   });
 });

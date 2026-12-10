@@ -1,10 +1,11 @@
 import {
+  buildCreatePayload,
   canRetryMessage,
   createPendingMessage,
   hasMessageFailedWithExternalError,
 } from '@/utils/messageUtils';
 import { MESSAGE_STATUS, MESSAGE_TYPES, SENDER_TYPES } from '@/constants';
-import type { SendMessagePayload } from '@/store/conversation/conversationTypes';
+import type { PendingMessage, SendMessagePayload } from '@/store/conversation/conversationTypes';
 import type { Message } from '@/types';
 
 const NOW = new Date(Date.UTC(2026, 0, 10, 12, 0, 0));
@@ -20,6 +21,42 @@ const buildMessage = (overrides: Partial<Message> = {}): Message =>
     contentAttributes: null,
     ...overrides,
   }) as unknown as Message;
+
+describe('buildCreatePayload', () => {
+  const base = {
+    conversationId: 1,
+    message: 'Hello',
+    private: false,
+    echoId: 'e1',
+    ccEmails: 'cc@x.com',
+    bccEmails: 'bcc@x.com',
+    toEmails: 'to@x.com',
+  } as unknown as PendingMessage;
+
+  it('sends the selected To recipients on a text-only reply', () => {
+    expect(buildCreatePayload(base)).toMatchObject({
+      cc_emails: 'cc@x.com',
+      bcc_emails: 'bcc@x.com',
+      to_emails: 'to@x.com',
+    });
+  });
+
+  it('sends the same recipients when an attachment is added', () => {
+    const payload = buildCreatePayload({
+      ...base,
+      file: { uri: 'file://a.png', fileName: 'a.png', type: 'image/png' },
+    } as unknown as PendingMessage) as FormData;
+
+    expect(payload.get('to_emails')).toBe('to@x.com');
+    expect(payload.get('cc_emails')).toBe('cc@x.com');
+  });
+
+  it('omits To when none is selected', () => {
+    expect(buildCreatePayload({ ...base, toEmails: '' } as PendingMessage)).not.toHaveProperty(
+      'to_emails',
+    );
+  });
+});
 
 describe('createPendingMessage', () => {
   it('stamps the sender so the message stays attributed once it leaves the progress state', () => {

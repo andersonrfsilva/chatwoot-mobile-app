@@ -43,7 +43,7 @@ import {
   setMessageContent,
   setQuoteMessage,
   selectEmailDraft,
-  setEmailDraft,
+  applyEmailDraftDefaults,
   updateEmailDraft,
   clearEmailRecipients,
 } from '@/store/conversation/sendMessageSlice';
@@ -54,6 +54,7 @@ import { GlassPillButton } from '@/components-next/side-toolbar/GlassPillButton'
 import { CloseIcon } from '@/svg-icons';
 import { Locked, Unlock } from './MessageTextInput';
 import { useRestoreReplyModeOnRefocus } from './useRestoreReplyModeOnRefocus';
+import { useReplyAvailabilityMode } from './useReplyAvailabilityMode';
 import { selectUserId, selectUserName, selectUserThumbnail } from '@/store/auth/authSelectors';
 import { selectConversationById } from '@/store/conversation/conversationSelectors';
 import { selectInboxById } from '@/store/inbox/inboxSelectors';
@@ -253,7 +254,7 @@ const BottomSheetContent = () => {
     cc = [...new Set(cc)];
     to = [...new Set(to)];
     dispatch(
-      setEmailDraft({
+      applyEmailDraftDefaults({
         conversationId,
         sourceMessageId: lastEmail.id,
         to: to.join(', '),
@@ -276,16 +277,7 @@ const BottomSheetContent = () => {
   }, [conversation, opensOnCall]);
 
   const canSendReply = !!canReply || (!!inbox && isAWhatsAppChannel(inbox));
-  useEffect(() => {
-    if (canSendReply) {
-      setReplyEditorMode(REPLY_EDITOR_MODES.REPLY);
-      dispatch(togglePrivateMessage(!!opensOnCall));
-    } else {
-      setReplyEditorMode(REPLY_EDITOR_MODES.NOTE);
-      dispatch(togglePrivateMessage(true));
-      dispatch(setQuoteMessage(null));
-    }
-  }, [canSendReply, opensOnCall, dispatch]);
+  useReplyAvailabilityMode(canSendReply, opensOnCall, setReplyEditorMode);
 
   // The composer shares the chat's attachments
   useEffect(() => {
