@@ -1,6 +1,8 @@
 import { useTailwind } from '@/theme/useTailwind';
 import { useCallback, useEffect, useState, useRef } from 'react';
 import {
+  AppState,
+  Alert,
   StatusBar,
   Text,
   Platform,
@@ -12,7 +14,7 @@ import {
 import Animated, { SlideInRight, SlideOutRight } from 'react-native-reanimated';
 // import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { StackActions, useNavigation } from '@react-navigation/native';
+import { StackActions, useFocusEffect, useNavigation } from '@react-navigation/native';
 
 import DeviceInfo from 'react-native-device-info';
 import ChatWootWidget from '@chatwoot/react-native-widget';
@@ -76,7 +78,15 @@ import { authActions } from '@/store/auth/authActions';
 import { selectLocale, selectIsChatwootCloud } from '@/store/settings/settingsSelectors';
 import { settingsActions } from '@/store/settings/settingsActions';
 import { signOut } from '@/store/settings/sessionTeardown';
-import { setCompactChat, setLocale } from '@/store/settings/settingsSlice';
+import { setCompactChat, setLocale, setLocalWatcherEnabled } from '@/store/settings/settingsSlice';
+import {
+  isLocalNotificationServiceRunning,
+  setConversationCardSession,
+  startLocalNotificationService,
+  stopLocalNotificationService,
+} from '@/services/voice/chatwootCalls';
+import { checkNotifications, requestNotifications, RESULTS } from 'react-native-permissions';
+import { getStore } from '@/store/storeAccessor';
 
 import AnalyticsHelper from '@/utils/analyticsUtils';
 import { PROFILE_EVENTS } from '@/constants/analyticsEvents';
@@ -135,6 +145,55 @@ const SettingsScreen = () => {
 
   const [showWidget, toggleWidget] = useState(false);
   const user = useSelector(selectUser);
+  const [localNotificationsRunning, setLocalNotificationsRunning] = useState(false);
+  const localPilot =
+    Platform.OS === 'android' && process.env.EXPO_PUBLIC_CHATWOOT_TEST_NO_FCM === '1';
+  useFocusEffect(
+    useCallback(() => {
+      if (!localPilot) return;
+      const refresh = () => setLocalNotificationsRunning(isLocalNotificationServiceRunning());
+      refresh();
+      const subscription = AppState.addEventListener('change', refresh);
+      return () => subscription.remove();
+    }, [localPilot]),
+  );
+  const toggleLocalNotifications = async () => {
+    if (isLocalNotificationServiceRunning()) {
+      dispatch(setLocalWatcherEnabled(false));
+      stopLocalNotificationService();
+      setLocalNotificationsRunning(false);
+      return;
+    }
+    const state = getStore().getState();
+    const userId = state.auth.user?.id;
+    const origin = state.settings.installationUrl;
+    if (!state.auth.headers || !userId || !origin || AppState.currentState !== 'active') return;
+    let { status } = await checkNotifications();
+    if (status !== RESULTS.GRANTED) {
+      ({ status } = await requestNotifications(['alert', 'sound', 'badge']));
+    }
+    if (status !== RESULTS.GRANTED) {
+      Alert.alert(
+        activeLocale.startsWith('pt') ? 'Permissão necessária' : 'Permission required',
+        activeLocale.startsWith('pt')
+          ? 'Permita notificações nas configurações do Android para ativar o serviço.'
+          : 'Allow notifications in Android settings to start the service.',
+      );
+      return;
+    }
+    const current = getStore().getState();
+    if (
+      status === RESULTS.GRANTED &&
+      AppState.currentState === 'active' &&
+      current.auth.headers === state.auth.headers &&
+      current.auth.user?.id === userId &&
+      current.settings.installationUrl === origin &&
+      setConversationCardSession(origin, String(userId))
+    ) {
+      if (startLocalNotificationService()) dispatch(setLocalWatcherEnabled(true));
+    }
+    setLocalNotificationsRunning(isLocalNotificationServiceRunning());
+  };
   const {
     name,
     email,
@@ -409,6 +468,23 @@ const SettingsScreen = () => {
         <Animated.View style={tailwind.style('pt-6')}>
           <SettingsList sectionTitle={i18n.t('SETTINGS.PREFERENCES')} list={preferencesList} />
         </Animated.View>
+        {localPilot && (
+          <Animated.View style={tailwind.style('pt-6 mx-4')}>
+            <Button
+              variant="secondary"
+              text={
+                activeLocale.startsWith('pt')
+                  ? localNotificationsRunning
+                    ? 'Desativar notificações locais'
+                    : 'Ativar notificações locais'
+                  : localNotificationsRunning
+                    ? 'Stop local notifications'
+                    : 'Start local notifications'
+              }
+              handlePress={toggleLocalNotifications}
+            />
+          </Animated.View>
+        )}
         <Animated.View style={tailwind.style('pt-6')}>
           <SettingsList sectionTitle={i18n.t('SETTINGS.SUPPORT')} list={supportList} />
         </Animated.View>

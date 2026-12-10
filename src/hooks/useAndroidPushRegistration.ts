@@ -6,7 +6,10 @@ import { useAppDispatch, useAppSelector } from '@/hooks';
 import { getStore } from '@/store/storeAccessor';
 import { registerAndroidToken } from '@/store/settings/settingsActions';
 import { setPushRegistration, setPushToken } from '@/store/settings/settingsSlice';
-import { clearConversationCardSession } from '@/services/voice/chatwootCalls';
+import {
+  clearConversationCardSession,
+  stopLocalNotificationService,
+} from '@/services/voice/chatwootCalls';
 
 let inFlight: Promise<void> = Promise.resolve();
 let active: { stop: () => Promise<string | undefined> } | undefined;
@@ -20,7 +23,27 @@ export const useAndroidPushRegistration = () => {
   const installationUrl = useAppSelector(state => state.settings.installationUrl);
 
   useEffect(() => {
-    if (Platform.OS !== 'android') return;
+    if (Platform.OS !== 'android' || process.env.EXPO_PUBLIC_CHATWOOT_TEST_NO_FCM !== '1') return;
+    if (!headers || !userId || !installationUrl) {
+      stopLocalNotificationService();
+      clearConversationCardSession();
+      return;
+    }
+    const store = getStore();
+    return store.subscribe(() => {
+      const state = store.getState();
+      if (
+        !state.auth.headers ||
+        state.auth.user?.id !== userId ||
+        state.settings.installationUrl !== installationUrl
+      ) {
+        stopLocalNotificationService();
+        clearConversationCardSession();
+      }
+    });
+  }, [headers, userId, installationUrl]);
+  useEffect(() => {
+    if (Platform.OS !== 'android' || process.env.EXPO_PUBLIC_CHATWOOT_TEST_NO_FCM === '1') return;
     if (!headers || !userId || !installationUrl) {
       clearConversationCardSession();
       return;

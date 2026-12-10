@@ -18,6 +18,8 @@ export type Notification = {
   accountId?: number;
   notificationType: NotificationType;
   pushMessageTitle: string;
+  pushMessageBody?: string;
+  secondaryActor?: { id: number; conversationId: number; createdAt: number };
   primaryActorType: PrimaryActorType;
   primaryActorId: number;
   primaryActor: PrimaryActor;
@@ -39,6 +41,7 @@ export type PrimaryActor = {
   inboxId: number;
   additionalAttributes: ConversationAdditionalAttributes;
   conversationId: number;
+  createdAt?: number;
 };
 
 export interface NotificationMeta {

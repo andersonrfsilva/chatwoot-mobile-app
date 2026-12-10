@@ -40,6 +40,7 @@ import { accountActions } from '@/store/account/accountActions';
 import { clearSelection } from '@/store/conversation/conversationSelectedSlice';
 import { runCallReadiness } from '@/screens/call/utils/callReadiness';
 import { RESULTS, checkNotifications, requestNotifications } from 'react-native-permissions';
+import { startLocalWatcherIfEnabled } from '@/utils/startLocalWatcher';
 import { CustomTabBar } from './CustomTabBar';
 
 const Tab = createBottomTabNavigator();
@@ -80,6 +81,7 @@ export const Tabs = () => {
     try {
       const { status } = await checkNotifications();
       if (status !== RESULTS.GRANTED) await requestNotifications(['alert', 'sound', 'badge']);
+      startLocalWatcherIfEnabled();
       await inboxesLoaded;
       await runCallReadiness();
     } catch {
@@ -111,7 +113,10 @@ export const Tabs = () => {
     if (!pubSubToken || !webSocketUrl || !accountId || !userId) return;
     const connector = actionCableConnector.init({ pubSubToken, webSocketUrl, accountId, userId });
     const listener = AppState.addEventListener('change', state => {
-      if (state === 'active') actionCableConnector.ensureConnected();
+      if (state === 'active') {
+        actionCableConnector.ensureConnected();
+        startLocalWatcherIfEnabled();
+      }
     });
     return () => {
       listener.remove();
