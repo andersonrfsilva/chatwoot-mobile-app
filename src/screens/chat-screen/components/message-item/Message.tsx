@@ -553,7 +553,13 @@ export const MessageComponent = (props: MessageComponentProps) => {
     if (isMyMessage()) {
       return ORIENTATION.RIGHT;
     }
-    if (compact && messageType === MESSAGE_TYPES.OUTGOING && sender && !isBotSender(sender.type)) {
+    if (
+      compact &&
+      !item.private &&
+      messageType === MESSAGE_TYPES.OUTGOING &&
+      sender &&
+      !isBotSender(sender.type)
+    ) {
       return ORIENTATION.RIGHT;
     }
     if (messageType === MESSAGE_TYPES.ACTIVITY) return ORIENTATION.CENTER;
