@@ -181,13 +181,21 @@ class ChatwootCallsModule : Module() {
 
     AsyncFunction("twilioConnect") { token: String, params: Map<String, String> ->
       activeCall?.disconnect()
-      if (AppCallAudio.supported) twilioAudioToken = appAudio.start()
-      else audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
-      val options = ConnectOptions.Builder(token).params(params).build()
+      val attemptToken = if (AppCallAudio.supported) appAudio.start() else null
       try {
+        if (attemptToken != null) twilioAudioToken = attemptToken
+        else audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+        val options = ConnectOptions.Builder(token).params(params).build()
         activeCall = Voice.connect(context, options, callListener)
       } catch (e: Exception) {
-        if (AppCallAudio.supported) releaseAudio()
+        // Release only this attempt's audio.
+        if (attemptToken != null) {
+          appAudio.stop(attemptToken)
+          if (twilioAudioToken == attemptToken) twilioAudioToken = null
+        } else {
+          audioManager.mode = AudioManager.MODE_NORMAL
+          if (!TelecomCalls.available) audioManager.isSpeakerphoneOn = false
+        }
         throw e
       }
       emitState("connecting")

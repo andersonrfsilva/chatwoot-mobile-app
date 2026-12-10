@@ -165,10 +165,15 @@ object TelecomCalls {
   fun hold(callSid: String): Boolean {
     val entry = tracked[callSid] ?: return false
     val scope = entry.scope ?: return false
+    val wasUserHeld = entry.userHeld
     entry.userHeld = true
     scope.launch {
       if (scope.setInactive() is CallControlResult.Success) markHeld(entry, true)
-      else entry.userHeld = false
+      else {
+        // Rejected: the call state did not change, so keep the previous marker.
+        entry.userHeld = wasUserHeld
+        Log.w(TAG, "hold rejected for ${entry.callSid}")
+      }
     }
     return true
   }
@@ -186,9 +191,14 @@ object TelecomCalls {
   fun resume(callSid: String): Boolean {
     val entry = tracked[callSid] ?: return false
     val scope = entry.scope ?: return false
-    entry.userHeld = false
     scope.launch {
-      if (scope.setActive() is CallControlResult.Success) markHeld(entry, false)
+      // The manual hold marker clears only once Telecom accepts the resume.
+      if (scope.setActive() is CallControlResult.Success) {
+        entry.userHeld = false
+        markHeld(entry, false)
+      } else {
+        Log.w(TAG, "resume rejected for ${entry.callSid}")
+      }
     }
     return true
   }
