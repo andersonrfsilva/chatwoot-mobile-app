@@ -57,6 +57,24 @@ describe('contactConversation reducer', () => {
     expect(done.failed[7]).toBeUndefined();
     expect(done.records[7]).toEqual([]);
   });
+
+  it('handles state persisted before the failure map existed', () => {
+    const legacy = { records: { 7: [conversation(1)] } } as unknown as Parameters<
+      typeof reducer
+    >[0];
+    const retrying = reducer(legacy, getContactConversations.pending('request', { contactId: 7 }));
+    expect(retrying.failed).toEqual({});
+    const failed = reducer(
+      legacy,
+      getContactConversations.rejected(null, 'request', { contactId: 7 }, 'offline'),
+    );
+    expect(failed.failed[7]).toBe(true);
+    expect(
+      selectHasFailedContactConversations(7)({
+        contactConversations: legacy,
+      } as unknown as RootState),
+    ).toBe(false);
+  });
 });
 
 describe('contactConversation selectors', () => {

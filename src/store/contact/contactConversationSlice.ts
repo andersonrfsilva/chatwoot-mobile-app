@@ -23,15 +23,19 @@ const contactConversationSlice = createSlice({
   extraReducers: builder => {
     builder
       .addCase(contactConversationActions.getContactConversations.pending, (state, action) => {
+        // Persisted state from builds before `failed` existed rehydrates without it.
+        state.failed ??= {};
         delete state.failed[action.meta.arg.contactId];
       })
       .addCase(contactConversationActions.getContactConversations.fulfilled, (state, action) => {
         const { contactId, conversations } = action.payload;
         state.records[contactId] = conversations;
+        state.failed ??= {};
         delete state.failed[contactId];
       })
       .addCase(contactConversationActions.getContactConversations.rejected, (state, action) => {
         // Keep any previously loaded history; only flag the failure.
+        state.failed ??= {};
         state.failed[action.meta.arg.contactId] = true;
       });
   },
@@ -48,6 +52,6 @@ export const selectHasLoadedContactConversations = (contactId: number) => (state
   state.contactConversations.records[contactId] !== undefined;
 
 export const selectHasFailedContactConversations = (contactId: number) => (state: RootState) =>
-  state.contactConversations.failed[contactId] === true;
+  state.contactConversations.failed?.[contactId] === true;
 
 export default contactConversationSlice.reducer;
