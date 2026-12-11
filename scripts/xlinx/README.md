@@ -21,4 +21,9 @@ Exports the tag (`git archive`; lightweight or off-branch tags are refused) into
 `/tmp/chatwoot-xlinx-build/chatwoot-xlinx-<tag>.apk`. The tag and commit are in `/tmp/chatwoot-xlinx-build/RELEASE`;
 the script prints them with the APK's sha256.
 
-Install: `adb install -r /tmp/chatwoot-xlinx-build/chatwoot-xlinx-<tag>.apk`
+Install: `adb install -r /tmp/chatwoot-xlinx-build/chatwoot-xlinx-<tag>.apk`. Over the Tailscale relay a streamed install
+fails; push first: `adb push <apk> /data/local/tmp/cw.apk && adb shell pm install -r /data/local/tmp/cw.apk`.
+
+Persisted Redux state survives upgrades with the old shape (`ROOT_PERSIST_VERSION` unchanged). A field added to a
+persisted slice is `undefined` after the upgrade until it is written: guard it (`state.x ??= {}`) or bump the version.
+A crash there shows only the app's "Something went wrong" screen; the stack is in `adb logcat ReactNativeJS:E`.
