@@ -4,10 +4,10 @@ Ordem recomendada para Chatwoot Mobile 4.11.6, auditado no commit `dd57dc32`. Le
 
 | Plano | Prioridade | Esforço | Depende de | Status |
 | --- | --- | --- | --- | --- |
-| [001 — Confiabilidade do push Android](001-confiabilidade-push-android.md) | P1 | Médio | — | BLOCKED — aguardando Android compatível e Firebase de teste |
-| [002 — Sincronização de leitura da caixa](002-sincronizar-leitura-da-caixa.md) | P1 | Médio | — | BLOCKED — aguardando Android compatível e servidor de teste |
-| [003 — Recuperação de mensagens após reconexão](003-recuperar-mensagens-apos-reconexao.md) | P1 | Médio | — | BLOCKED — aguardando Android compatível e servidor de teste |
-| [004 — Cartões Android por conversa](004-cartoes-android-por-conversa.md) | P1 | Médio | 001–003, código integrado | BLOCKED — APK, Firebase/Hub e aceite Android em homologação pendentes |
+| [001 — Confiabilidade do push Android](001-confiabilidade-push-android.md) | P1 | Médio | — | BLOCKED — código integrado; entrega FCM real pendente |
+| [002 — Sincronização de leitura da caixa](002-sincronizar-leitura-da-caixa.md) | P1 | Médio | — | BLOCKED — código integrado; aceite de ponta a ponta pendente |
+| [003 — Recuperação de mensagens após reconexão](003-recuperar-mensagens-apos-reconexao.md) | P1 | Médio | — | BLOCKED — código integrado; queda isolada do WebSocket no aparelho pendente |
+| [004 — Cartões Android por conversa](004-cartoes-android-por-conversa.md) | P1 | Médio | 001–003, código integrado | BLOCKED — entrega Firebase/Hub e aceite em homologação pendentes |
 | [005 — Modo chat compacto (estilo WhatsApp)](005-modo-chat-compacto.md) | P2 | Médio | — | DONE — revisado; branch `advisor/005-modo-chat-compacto` (`b2b916d7`, worktree `/tmp/cw-005`) aguardando merge e aceite visual no Android |
 | [006 — Inbox: limpar lidas e toasts falsos](006-inbox-limpar-lidas.md) | P1 | Pequeno | — | DONE — revisado (1 rodada: recarrega a paginação após a limpeza); branch `advisor/006-inbox-limpar-lidas` (`5ef8ded7`, worktree `/tmp/cw-006`) aguardando merge e aceite no Android |
 | [007 — Store do chat e tempo real](007-chat-store-realtime.md) | P1 | Grande | — | DONE — revisado; 9 achados (PERF-13 só investigado) |
@@ -19,11 +19,9 @@ Ordem recomendada para Chatwoot Mobile 4.11.6, auditado no commit `dd57dc32`. Le
 | [013 — Sessão, troca de conta e push](013-sessao-conta-push.md) | P1 | Grande | — | DONE — revisado (1 rodada: falha na troca de conta volta para a conta confirmada); ordem nativa de logout e VoIP iOS só com mocks |
 | [014 — Módulo nativo de chamadas Android](014-modulo-chamadas-android.md) | P3 | Médio | — | DONE — revisado; Kotlin não compilado, exige build no aparelho; APP-20 só investigado |
 
-Plano 004 implementado sobre os três anteriores em `/tmp/chatwoot-grouped.CYIWyn/mobile`. O patch opt-in fica em `scripts/chatwoot-server/` nesse checkout. Verificação: 98 testes Jest em 16 suítes (incluindo push recebido durante a leitura); ESLint em 12 arquivos; TypeScript sem diagnóstico novo; compilação isolada do renderer Kotlin contra SDK 36 e contrato Ruby com serialização do FCM aprovados. Nenhum APK completo foi gerado e nenhum servidor foi alterado.
+Os planos 001–004 estão integrados em `develop` a partir de `334de3a6` e publicados no [PR mobile #1304](https://github.com/chatwoot/chatwoot-mobile-app/pull/1304). A parte opt-in do servidor está no [PR Chatwoot #16968](https://github.com/chatwoot/chatwoot/pull/16968), commit `0c9630466b`; nenhum dos PRs entrou no upstream. No recorte dos PRs: 98 testes Jest em 16 suítes, ESLint, compilação isolada do renderer Kotlin e contrato Ruby/FCM passaram; RSpec no Rails e envio real não foram validados. O APK piloto sem Firebase foi testado no M35 e não valida o transporte FCM; para os limites e o roteiro do piloto, veja o [runbook XLinx](../scripts/xlinx/README.md).
 
 Status: `TODO`, `IN PROGRESS`, `DONE`, `BLOCKED` ou `REJECTED`. Nas duas últimas situações, inclua o motivo na linha do plano.
-
-Os três planos foram implementados e integrados no checkout isolado `/tmp/chatwoot-notifications.XcYb4D/integrado`, sem commit ou merge. Jest: 16 suítes, 93 testes aprovados. ESLint: 41 arquivos aprovados. TypeScript: nenhum diagnóstico novo nos 27 arquivos de produção alterados; seis diagnósticos já existiam na base. O aparelho conectado tem API 19; o app requer API 24 ou superior. O aceite em dispositivo e homologação continua pendente.
 
 ## Decisões de escopo
 

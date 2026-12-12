@@ -6,9 +6,25 @@ What it changes (all committed; no overlay needed):
 
 - App name `Chatwoot XLinx`, package `com.chatwoot.app.test` (override with `XLINX_ANDROID_PACKAGE`).
 - `EXPO_PUBLIC_CHATWOOT_TEST_NO_FCM=1` (set by the build script): no Firebase app plugin, no ProGuard, FCM handlers skipped.
-- A foreground service keeps a silent, non-dismissible "Chatwoot conectado" notification and shows
+- A foreground service keeps a silent "Chatwoot conectado" notification and shows
   conversation cards from ActionCable events while the app is backgrounded. On by default after sign-in;
   can be turned off in Settings.
+
+The watcher does not replace system push: it needs a live ActionCable connection and only receives events
+the server already generates for the signed-in agent and active account. It does not opt the agent into
+unassigned conversations. The `dataSync` service has a six-hour background budget on Android 15+ and does
+not restart after a force-stop. Android 14+ also allows swiping away the ongoing notice while unlocked;
+to explicitly turn off the watcher, use the app's Settings.
+
+On the M35, One UI promoted both Chatwoot and Zaplaud's watcher channels from `MIN` to `LOW`.
+Removing the **Parar** action from the fixed notice resolved the visible status-bar icon in the user's test;
+keep the stop control inside the app. Do not change the service to `specialUse` just to hide the icon.
+
+If upgrading from the Play Store app, install this variant separately or remove the official app only
+with approval: it uses a different package and signing identity, so its local session does not transfer.
+Verify watcher auto-start with an authenticated session and notification permission, then send an eligible
+customer message with the phone locked. Delivery of a real message in that state was not confirmed in
+the pilot. For the separate Firebase/upstream work, see [plans 001–004](../../plans/README.md).
 
 Build (needs Android SDK and JDK), only from an annotated tag on the current branch:
 
